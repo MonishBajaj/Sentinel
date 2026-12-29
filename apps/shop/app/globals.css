@@ -1,0 +1,166 @@
+:root {
+  --ink: #22261f;
+  --muted: #62685d;
+  --line: #d9dcd2;
+  --accent: #24513f;
+  color: var(--ink);
+  background: #fafaf6;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main,
+.site-header,
+footer {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 1.25rem;
+}
+
+h1,
+.brand {
+  font-family: Georgia, serif;
+}
+
+h1 {
+  line-height: 1.15;
+}
+
+a {
+  color: var(--accent);
+}
+
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-size: 1.3rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+footer {
+  margin-top: 3rem;
+  border-top: 1px solid var(--line);
+}
+
+input,
+select,
+button,
+.button {
+  font: inherit;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #8d9386;
+  border-radius: 6px;
+  background: #fff;
+}
+
+button,
+.button {
+  display: inline-block;
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.filters,
+.newsletter,
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.filters label,
+.checkout label {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--muted);
+}
+
+.grid,
+.cart {
+  list-style: none;
+  padding: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1.5rem;
+}
+
+.grid img,
+.product img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  background: var(--line);
+}
+
+.grid h2 {
+  margin: 0.5rem 0 0;
+  font-size: 1.05rem;
+}
+
+.grid p {
+  margin: 0;
+}
+
+.product {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2rem;
+}
+
+.cart li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.cart li > :first-child {
+  flex: 1 1 180px;
+}
+
+.checkout {
+  display: grid;
+  gap: 1rem;
+  max-width: 440px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 2rem;
+  max-width: 440px;
+}
+
+.summary dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
