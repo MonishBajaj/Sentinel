@@ -2,14 +2,15 @@
 
 Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 1 of 10.** This repo holds the benchmark Sentinel will be measured against. The agent itself isn't built yet.
+> **Status: week 2 of 10.** The benchmark and the sandbox runner work. The agent itself isn't built yet.
 
 ## What's here
 
-| Path              | Contents                                                             |
-| ----------------- | -------------------------------------------------------------------- |
-| `apps/shop`       | A small Next.js shop with 10 planted bugs                            |
-| `benchmarks/shop` | The answer key: triggers, expected behaviour, specs, reference fixes |
+| Path               | Contents                                                             |
+| ------------------ | -------------------------------------------------------------------- |
+| `apps/shop`        | A small Next.js shop with 10 planted bugs                            |
+| `benchmarks/shop`  | The answer key: triggers, expected behaviour, specs, reference fixes |
+| `packages/sandbox` | Installs, builds and tests an app in a locked-down container         |
 
 The shop's own unit tests pass despite the bugs, as they often do in real projects.
 
@@ -37,6 +38,29 @@ This builds the shop twice, once as committed and once with every reference patc
 2. the same spec passes in the patched shop
 3. healthy flows pass in both
 
+## Run an app in the sandbox
+
+This needs Docker to be running.
+
+```bash
+pnpm sandbox apps/shop
+```
+
+Add `--out result.json` to save the full result. The first run also builds the sandbox image.
+
+| Protection | How                                                                            |
+| ---------- | ------------------------------------------------------------------------------ |
+| Network    | On only while packages download, with install scripts off. Then disconnected   |
+| Secrets    | No host environment variables. `.env` and `.npmrc` files are never copied in   |
+| Files      | The app is copied, not mounted. The system is read-only                        |
+| Privileges | Non-root user, no Linux capabilities, no privilege escalation                  |
+| Resources  | 2 GB memory, 2 CPUs, 512 processes and 3 minutes per step by default           |
+| Benchmark  | Only the app and root config files are copied, so the answer key stays outside |
+
+`pnpm test:sandbox` checks these with deliberately hostile code.
+
+Current limits: pnpm repos only, no `workspace:` dependencies, no private registries, no disk quota, and packages can be downloaded from any host. Containers share the host's kernel, so this isn't strong enough to run strangers' code as a public service.
+
 ## Planted bugs
 
 | ID       | Bug                                                | Signal             |
@@ -57,7 +81,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 ## Roadmap
 
 - [x] Week 1: sample shop, answer key, CI
-- [ ] Week 2: sandbox runner
+- [x] Week 2: sandbox runner
 - [ ] Week 3: crawler and detectors
 - [ ] Week 4: dashboard and job queue
 - [ ] Week 5: AI explorer
