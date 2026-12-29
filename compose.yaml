@@ -1,0 +1,19 @@
+name: sentinel
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinel
+    # Only reachable from this computer, which is why a fixed password is fine.
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      # TCP, because the first-run setup server only listens on a socket.
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=sentinel"]
+      interval: 1s
+      retries: 30
+
+volumes:
+  postgres:

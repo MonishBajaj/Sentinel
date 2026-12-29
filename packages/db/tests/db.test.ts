@@ -1,0 +1,143 @@
+import type { Finding } from "@sentinel/crawler";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
+import { connect, databaseUrl, type Database } from "../src/client.ts";
+import { migrateDatabase } from "../src/migrate.ts";
+import {
+  addEvent,
+  addFinding,
+  cancelRun,
+  claimRun,
+  createProject,
+  failStaleRuns,
+  finishRun,
+  getEvidence,
+  getProject,
+  getRunSnapshot,
+  heartbeat,
+  listProjects,
+  startRun,
+} from "../src/queries.ts";
+
+// A separate database, so the tests never touch real runs.
+const url = new URL(databaseUrl());
+url.pathname = "/sentinel_db_test";
+
+let db: Database;
+
+beforeAll(async () => {
+  await migrateDatabase(url.href);
+  db = connect(url.href);
+});
+afterAll(() => db.close());
+beforeEach(async () => {
+  await db.execute(sql`truncate projects cascade`);
+});
+
+const newProject = (name = "Shop") => createProject(db, { name, appPath: "apps/shop" });
+
+async function runningRun() {
+  const project = await newProject();
+  const id = await startRun(db, project.id);
+  await claimRun(db, "w1");
+  return id;
+}
+
+const FINDING: Omit<Finding, "id"> = {
+  kind: "http-5xx",
+  target: "GET /x",
+  message: "bad\0news",
+  page: "/x",
+  steps: [{ type: "visit", path: "/x" }],
+  instructions: ["Open /x"],
+  reproduced: 3,
+  attempts: 3,
+  status: "confirmed",
+};
+
+describe("queue", () => {
+  it("gives each run to exactly one of many workers", async () => {
+    const ids = [];
+    for (let index = 0; index < 5; index += 1) {
+      ids.push(await startRun(db, (await newProject(`P${index}`)).id));
+    }
+    const claims = await Promise.all(
+      Array.from({ length: 10 }, (_, index) => claimRun(db, `w${index}`)),
+    );
+    const claimed = claims.flatMap((claim) => (claim ? [claim.run.id] : []));
+    expect(claimed.sort()).toEqual(ids.sort());
+  });
+
+  it("starts one run when asked many times at once", async () => {
+    const project = await newProject();
+    const ids = await Promise.all(Array.from({ length: 10 }, () => startRun(db, project.id)));
+    expect(new Set(ids).size).toBe(1);
+    expect((await getProject(db, project.id))?.history).toHaveLength(1);
+  });
+
+  it("allows a new run once the last one is over", async () => {
+    const project = await newProject();
+    const first = await startRun(db, project.id);
+    await claimRun(db, "w1");
+    await finishRun(db, first, "w1", { status: "failed", error: "x" });
+    expect(await startRun(db, project.id)).not.toBe(first);
+  });
+
+  it("cancels a queued run at once and a running one through its heartbeat", async () => {
+    const queued = await startRun(db, (await newProject()).id);
+    await cancelRun(db, queued);
+    expect((await getRunSnapshot(db, queued))?.status).toBe("cancelled");
+
+    const running = await runningRun();
+    expect(await heartbeat(db, running, "w1")).toBe("continue");
+    await cancelRun(db, running);
+    expect((await getRunSnapshot(db, running))?.status).toBe("running");
+    expect(await heartbeat(db, running, "w1")).toBe("cancel");
+  });
+
+  it("fails a run whose worker vanished, and ignores that worker afterwards", async () => {
+    const id = await runningRun();
+    expect(await failStaleRuns(db)).toBe(0);
+    await db.execute(sql`update runs set heartbeat_at = now() - interval '1 minute'`);
+    expect(await failStaleRuns(db)).toBe(1);
+    expect(await heartbeat(db, id, "w1")).toBe("lost");
+    await finishRun(db, id, "w1", { status: "cancelled" });
+    expect((await getRunSnapshot(db, id))?.status).toBe("failed");
+  });
+});
+
+describe("results", () => {
+  it("stores findings with their evidence, even with null characters", async () => {
+    const id = await runningRun();
+    await addEvent(db, id, "Crawling");
+    await addFinding(db, id, { ...FINDING, id: "F-10" });
+    await addFinding(db, id, { ...FINDING, id: "F-2" }, new Uint8Array([1, 2, 255]));
+
+    const snapshot = await getRunSnapshot(db, id);
+    expect(snapshot?.events.map((event) => event.message)).toEqual(["Crawling"]);
+    expect(snapshot?.findings.map((item) => item.label)).toEqual(["F-2", "F-10"]);
+    expect(snapshot?.findings[0].message).toBe("badnews");
+    const file = await getEvidence(db, snapshot!.findings[0].screenshotId!);
+    expect([...file.data]).toEqual([1, 2, 255]);
+  });
+
+  it("lists each project with its latest run", async () => {
+    await newProject("Idle");
+    const id = await runningRun();
+    const list = await listProjects(db);
+    expect(list.map(({ project, run }) => [project.name, run?.id])).toEqual([
+      ["Idle", undefined],
+      ["Shop", id],
+    ]);
+    expect(list[1].run?.findings).toBe(0);
+  });
+
+  it("counts problems in the project list and history", async () => {
+    const id = await runningRun();
+    await addFinding(db, id, { ...FINDING, id: "F-1" });
+    await addFinding(db, id, { ...FINDING, id: "F-2" });
+    const [{ project, run }] = await listProjects(db);
+    expect(run?.findings).toBe(2);
+    expect((await getProject(db, project.id))?.history[0].findings).toBe(2);
+  });
+});
