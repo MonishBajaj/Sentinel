@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+.next
+.bench
+*.patch
+next-env.d.ts
