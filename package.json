@@ -12,7 +12,9 @@
     "test": "pnpm -r test",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "bench:verify": "pnpm --filter @sentinel/benchmark-shop verify"
+    "bench:verify": "pnpm --filter @sentinel/benchmark-shop verify",
+    "sandbox": "node packages/sandbox/src/cli.ts",
+    "test:sandbox": "pnpm --filter @sentinel/sandbox test:docker"
   },
   "devDependencies": {
     "prettier": "^3.10.3"
