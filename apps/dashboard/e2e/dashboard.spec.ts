@@ -68,6 +68,28 @@ test("runs a crawl, shows it live and keeps the evidence", async ({ page, serve 
   );
 });
 
+test("shows what the AI explorer found and why", async ({ page, serve }) => {
+  const url = await serve((_, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end(`<link rel="icon" href="data:,"><h1>Counter</h1><p>Each press adds 1.</p>
+      <p>Count: <span id="n">0</span></p>
+      <button onclick="n.textContent = Number(n.textContent) + 2">Add</button>`);
+  });
+  await startRun(page, "Counter", url);
+  const finding = page.getByRole("article");
+  await expect(finding).toContainText("Add counts two at a time");
+  await expect(finding).toContainText("Wrong behavior");
+  await expect(finding).toContainText("The count goes up by 1");
+  await expect(finding).toContainText("Each press adds 1.");
+  await expect(finding).toContainText("you decide whether it's wrong");
+  await expect(finding.getByRole("listitem")).toHaveText(["Open /", 'Click "Add"']);
+
+  const explorer = page.getByRole("region", { name: "AI explorer" });
+  await expect(explorer).toContainText("It covered everything it set out to.");
+  await expect(explorer).toContainText("I tested the counter.");
+  await expect(explorer).toContainText("3 turns");
+});
+
 test("cancels a run in progress", async ({ page, serve }) => {
   let visits = 0;
   const url = await serve((_, response) => {

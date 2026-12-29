@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 
 const PORT = 4100;
+const FAKE_CLAUDE_PORT = 4101;
 // A separate database, so the tests never touch real projects.
 const url = new URL(
   process.env.DATABASE_URL ?? "postgres://sentinel:sentinel@127.0.0.1:5433/sentinel",
@@ -22,9 +23,19 @@ export default defineConfig({
       env,
     },
     {
+      command: `node e2e/fake-claude.mts ${FAKE_CLAUDE_PORT}`,
+      wait: { stdout: /ready/ },
+    },
+    {
       command: "node ../worker/src/main.ts",
       wait: { stdout: /waiting for runs/ },
-      env,
+      env: {
+        ...env,
+        // The AI explorer talks to a script, never to the real API.
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${FAKE_CLAUDE_PORT}`,
+        ANTHROPIC_API_KEY: "test",
+        SENTINEL_AI_BUDGET: "1",
+      },
     },
   ],
 });

@@ -2,19 +2,21 @@
 
 Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 4 of 10.** The benchmark, sandbox, crawler and dashboard work. The crawler finds 4 of the 10 planted bugs with no false alarms. Diagnosis and fixes aren't built yet.
+> **Status: week 5 of 10.** The benchmark, sandbox, crawler, dashboard and AI explorer work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6 and hasn't been scored yet. Diagnosis and fixes aren't built yet.
 
 ## What's here
 
-| Path               | Contents                                                             |
-| ------------------ | -------------------------------------------------------------------- |
-| `apps/shop`        | A small Next.js shop with 10 planted bugs                            |
-| `benchmarks/shop`  | The answer key: triggers, expected behaviour, specs, reference fixes |
-| `packages/sandbox` | Installs, builds and tests an app in a locked-down container         |
-| `apps/dashboard`   | Next.js dashboard to start runs and watch them live                  |
-| `apps/worker`      | Takes queued runs and does them                                      |
-| `packages/db`      | Postgres schema, migrations and the job queue                        |
-| `packages/crawler` | Explores an app in a real browser and reports what is broken         |
+| Path                | Contents                                                             |
+| ------------------- | -------------------------------------------------------------------- |
+| `apps/shop`         | A small Next.js shop with 10 planted bugs                            |
+| `benchmarks/shop`   | The answer key: triggers, expected behaviour, specs, reference fixes |
+| `packages/sandbox`  | Installs, builds and tests an app in a locked-down container         |
+| `apps/dashboard`    | Next.js dashboard to start runs and watch them live                  |
+| `apps/worker`       | Takes queued runs and does them                                      |
+| `packages/db`       | Postgres schema, migrations and the job queue                        |
+| `packages/crawler`  | Explores an app in a real browser and reports what is broken         |
+| `packages/explorer` | Lets Claude look for wrong behaviour that raises no error            |
+| `apps/cli`          | The `pnpm crawl` command                                             |
 
 The shop's own unit tests pass despite the bugs, as they often do in real projects.
 
@@ -105,6 +107,40 @@ With `pnpm crawl <app>`, the app runs in the offline sandbox but its pages open 
 
 `pnpm bench:crawl` scores the crawler on the planted bugs, and on the fixed shop to catch false alarms.
 
+## Explore with AI
+
+Six of the planted bugs raise no error: the shop just does the wrong thing. To find those, Claude uses the app through a real browser, works out what it should do, and tests whether it does.
+
+It's off by default, because it costs money and sends the text of the app's pages to the Claude API. To turn it on, sign in and set a budget in US dollars per run:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+pnpm crawl apps/shop --ai-budget 2
+```
+
+For the dashboard, start it with `SENTINEL_AI_BUDGET=2 pnpm sentinel`. Every run then uses the explorer. Set `SENTINEL_AI_MODEL` to use a different model.
+
+A model can be wrong, so its word alone is never enough:
+
+- **Every report must come with evidence**: exact text that is on the page, or missing from it, after a list of steps.
+- **Code checks the evidence, not the model.** The steps are replayed in three new browsers. If the evidence never shows up again, the report is rejected.
+- **Quotes are checked.** If a report says the site promises something, that text must really have been on the site.
+- **A person decides.** Replays prove what the page shows, not that it's wrong. So each report also says what was expected and why.
+
+The model can only open pages of the app, click, type and report. It has no access to files, code or other sites, so text on a page that tries to give it orders can't do much.
+
+Before each request, Sentinel works out the most it could cost and stops if that would pass the budget. This uses list prices and estimated token counts, so also set a spend limit in the Claude Console.
+
+### Score it
+
+```bash
+pnpm bench:explore --budget 2
+```
+
+This explores the shop with and without its bugs, so it can cost up to twice the budget. Each finding is then replayed in copies of the shop that have one bug fixed. It counts as found if one of those fixes makes it go away, and as a false alarm if it's still there with every bug fixed.
+
+`pnpm bench:explore --check` runs the same thing with a script in place of the model. It's free and runs in CI. It proves that the tools can show all 6 bugs and that the scoring works, but the script knows the answers, so it isn't a score.
+
 ## Planted bugs
 
 | ID       | Bug                                                | Signal             |
@@ -128,7 +164,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 - [x] Week 2: sandbox runner
 - [x] Week 3: crawler and detectors
 - [x] Week 4: dashboard and job queue
-- [ ] Week 5: AI explorer
+- [x] Week 5: AI explorer
 - [ ] Week 6: diagnosis and reproduction tests
 - [ ] Week 7: fix and verify loop
 - [ ] Week 8: GitHub App and pull requests

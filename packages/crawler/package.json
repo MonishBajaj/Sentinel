@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./browser": "./src/browser.ts",
     "./local-url": "./src/local-url.ts"
   },
   "scripts": {
@@ -13,7 +14,6 @@
     "test:browser": "vitest run tests/browser.test.ts"
   },
   "dependencies": {
-    "@sentinel/sandbox": "workspace:*",
     "playwright": "1.63.0"
   },
   "devDependencies": {

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { crawl } from "@sentinel/crawler";
+import { crawl, type Finding } from "@sentinel/crawler";
 import { isLocalUrl } from "@sentinel/crawler/local-url";
 import {
   addEvent,
@@ -9,10 +9,12 @@ import {
   addServerLog,
   finishRun,
   heartbeat,
+  type AiStats,
   type claimRun,
   type Database,
   type Outcome,
 } from "@sentinel/db";
+import { explore, type AiSettings } from "@sentinel/explorer";
 import { serveApp, type ServedApp } from "@sentinel/sandbox";
 
 const HEARTBEAT_MS = 2_000;
@@ -30,6 +32,7 @@ export async function processRun(
   db: Database,
   workerId: string,
   { run, project }: Claim,
+  ai: AiSettings | undefined,
   shutdown: AbortSignal,
 ): Promise<Outcome["status"]> {
   const controller = new AbortController();
@@ -65,21 +68,33 @@ export async function processRun(
     const url = served?.url ?? project.url ?? "";
     if (!isLocalUrl(url)) throw new Error("Only apps on this computer can be crawled.");
 
+    const onFinding = async (finding: Finding) => {
+      const screenshot = finding.screenshot
+        ? await readFile(path.join(outDir, finding.screenshot)).catch(() => undefined)
+        : undefined;
+      await addFinding(db, run.id, finding, screenshot);
+    };
+    const shared = { url, outDir, signal, onProgress: say, onFinding };
+
     say("Crawling");
-    const result = await crawl({
-      url,
-      outDir,
-      signal,
-      onProgress: say,
-      onFinding: async (finding) => {
-        const screenshot = finding.screenshot
-          ? await readFile(path.join(outDir, finding.screenshot)).catch(() => undefined)
-          : undefined;
-        await addFinding(db, run.id, finding, screenshot);
-      },
-    });
+    const result = await crawl(shared);
+
+    let aiStats: AiStats | undefined;
+    if (ai) {
+      say("AI explorer: looking for problems that raise no error");
+      const { paths, findings: known } = result;
+      const { stats, summary } = await explore({ ...shared, ...ai, paths, known });
+      const { model, budgetUsd, costUsd, turns, rejected, stopped, error } = stats;
+      aiStats = { model, budgetUsd, costUsd, turns, rejected, stopped, error, summary };
+      say(`AI explorer: done after ${turns} turns`);
+    }
     if (served) await addServerLog(db, run.id, await served.logs());
-    outcome = { status: "completed", stats: result.stats, truncated: result.truncated };
+    outcome = {
+      status: "completed",
+      stats: result.stats,
+      truncated: result.truncated,
+      ai: aiStats,
+    };
   } catch (error) {
     outcome =
       signal.reason instanceof Cancelled

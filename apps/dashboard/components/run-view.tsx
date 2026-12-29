@@ -37,6 +37,33 @@ function summary(run: RunSnapshot): string {
   return `${problems} across ${count(pages, "page")} and ${count(actions, "action")} in ${formatDuration(durationMs)}`;
 }
 
+const AI_STOPPED: Record<NonNullable<RunSnapshot["ai"]>["stopped"], string> = {
+  finished: "It covered everything it set out to.",
+  budget: "It ran out of budget before it finished, so it may have missed problems.",
+  "turn-limit": "It reached its turn limit before it finished, so it may have missed problems.",
+  refused: "The model declined to go on, so it may have missed problems.",
+  error: "It broke off before it finished, so it may have missed problems.",
+};
+
+function AiSummary({ ai }: { ai: NonNullable<RunSnapshot["ai"]> }) {
+  return (
+    <section aria-labelledby="ai-title" className="mb-8">
+      <h2 id="ai-title" className="mb-3 text-base">
+        AI explorer
+      </h2>
+      <div className="grid gap-2 text-sm">
+        <p className={ai.stopped === "finished" ? "" : "text-warn"}>{AI_STOPPED[ai.stopped]}</p>
+        {ai.error && <p className="text-bad">{ai.error}</p>}
+        {ai.summary && <p className="whitespace-pre-wrap">{ai.summary}</p>}
+        <p className="text-muted">
+          {count(ai.turns, "turn")}, about ${ai.costUsd.toFixed(2)} of a ${ai.budgetUsd.toFixed(2)}{" "}
+          budget
+        </p>
+      </div>
+    </section>
+  );
+}
+
 export function RunView({ initial }: { initial: RunSnapshot }) {
   const { run, active, connected } = useLiveRun(initial);
   const [cancelling, startCancel] = useTransition();
@@ -99,36 +126,41 @@ export function RunView({ initial }: { initial: RunSnapshot }) {
               {active
                 ? "Nothing confirmed yet"
                 : run.status === "completed"
-                  ? "Nothing crashed, returned an error or failed to load. Bugs that show no error can still be there."
+                  ? run.ai
+                    ? "Neither the crawler nor the AI explorer confirmed a problem. That doesn't prove there are none."
+                    : "Nothing crashed, returned an error or failed to load. Bugs that show no error can still be there."
                   : "Nothing was confirmed before the run stopped"}
             </p>
           )}
         </section>
 
-        <section aria-labelledby="log-title" className="lg:order-none">
-          <h2 id="log-title" className="mb-3 text-base">
-            Progress
-          </h2>
-          <ol className="grid gap-2 text-sm">
-            {run.events.map((event) => (
-              <li key={event.id} className="flex gap-3">
-                <span className="w-9 shrink-0 text-right text-muted tabular-nums">
-                  {Math.round(event.seconds)}s
-                </span>
-                <span className="min-w-0 wrap-break-word">{event.message}</span>
-              </li>
-            ))}
-          </ol>
-          {run.serverLogId && (
-            <a
-              href={`/api/evidence/${run.serverLogId}`}
-              target="_blank"
-              className="mt-4 inline-block text-sm text-accent underline"
-            >
-              Open the app&apos;s server log
-            </a>
-          )}
-        </section>
+        <div>
+          {run.ai && <AiSummary ai={run.ai} />}
+          <section aria-labelledby="log-title">
+            <h2 id="log-title" className="mb-3 text-base">
+              Progress
+            </h2>
+            <ol className="grid gap-2 text-sm">
+              {run.events.map((event) => (
+                <li key={event.id} className="flex gap-3">
+                  <span className="w-9 shrink-0 text-right text-muted tabular-nums">
+                    {Math.round(event.seconds)}s
+                  </span>
+                  <span className="min-w-0 wrap-break-word">{event.message}</span>
+                </li>
+              ))}
+            </ol>
+            {run.serverLogId && (
+              <a
+                href={`/api/evidence/${run.serverLogId}`}
+                target="_blank"
+                className="mt-4 inline-block text-sm text-accent underline"
+              >
+                Open the app&apos;s server log
+              </a>
+            )}
+          </section>
+        </div>
       </div>
     </>
   );

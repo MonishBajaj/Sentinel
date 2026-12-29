@@ -121,6 +121,33 @@ describe("results", () => {
     expect([...file.data]).toEqual([1, 2, 255]);
   });
 
+  it("stores what the AI explorer found and how it went", async () => {
+    const id = await runningRun();
+    const judgment = {
+      expected: "Count: 1",
+      actual: "Count: 2",
+      basis: "The page says so",
+      evidence: ["Count: 2"],
+      absent: [],
+    };
+    await addFinding(db, id, { ...FINDING, id: "F-1", kind: "wrong-behavior", judgment });
+    const ai = {
+      model: "m",
+      budgetUsd: 1,
+      costUsd: 0.25,
+      turns: 9,
+      rejected: 0,
+      stopped: "finished" as const,
+      summary: "All\0 good",
+    };
+    const stats = { pages: 1, actions: 1, states: 1, durationMs: 1 };
+    await finishRun(db, id, "w1", { status: "completed", stats, truncated: false, ai });
+
+    const snapshot = await getRunSnapshot(db, id);
+    expect(snapshot?.findings[0].judgment).toEqual(judgment);
+    expect(snapshot?.ai).toEqual({ ...ai, summary: "All good" });
+  });
+
   it("lists each project with its latest run", async () => {
     await newProject("Idle");
     const id = await runningRun();

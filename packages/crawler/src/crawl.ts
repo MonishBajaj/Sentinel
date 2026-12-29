@@ -1,6 +1,14 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { Browser } from "playwright";
+import {
+  isReachable,
+  launchBrowser,
+  openContext,
+  pathOf,
+  perform,
+  type StorageState,
+} from "./browser.ts";
 import { readPage, type PageModel } from "./page-model.ts";
 import { describeStep, planActions } from "./plan.ts";
 import { dropEchoes, monitor } from "./signals.ts";
@@ -11,9 +19,6 @@ const REPLAYS = 3;
 const MAX_STATES = 4;
 /** Shared UI, such as a newsletter form, is tried on this many pages and then skipped. */
 const PAGES_PER_ACTION = 2;
-const STEP_TIMEOUT_MS = 5_000;
-
-type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
 /** What the site remembers about a visitor, such as a cart, and how to get there. */
 interface SiteState {
@@ -28,11 +33,6 @@ interface Observation {
   model?: PageModel;
   storage?: StorageState;
   page: string;
-}
-
-function pathOf(url: string, origin: string): string | undefined {
-  const parsed = URL.parse(url, origin);
-  return parsed?.origin === origin ? parsed.pathname + parsed.search : undefined;
 }
 
 function storageKeys(storage: StorageState): string {
@@ -54,52 +54,6 @@ async function mapInParallel<T, R>(items: T[], work: (item: T) => Promise<R>): P
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
   return results;
-}
-
-/** Opens a clean browser context that can only talk to the site being tested. */
-async function openContext(browser: Browser, origin: string, storageState?: StorageState) {
-  const context = await browser.newContext({ storageState, serviceWorkers: "block" });
-  context.setDefaultTimeout(STEP_TIMEOUT_MS);
-  await context.route(
-    (url) => url.origin !== origin && url.protocol.startsWith("http"),
-    (route) => route.abort(),
-  );
-  await context.routeWebSocket(
-    (url) => url.host !== new URL(origin).host,
-    (socket) => socket.close(),
-  );
-  return context;
-}
-
-async function perform(page: Page, step: Step, origin: string) {
-  switch (step.type) {
-    case "visit":
-      await page.goto(origin + step.path, { waitUntil: "load", timeout: 20_000 });
-      break;
-    case "click":
-      await page.locator(step.selector).click();
-      break;
-    case "fill":
-      await page.locator(step.selector).fill(step.value);
-      break;
-    case "select":
-      await page.locator(step.selector).selectOption(step.value);
-      break;
-  }
-}
-
-/** Checks that the app answers at all. Any HTTP response counts, even an error page. */
-async function isReachable(browser: Browser, url: string): Promise<boolean> {
-  const context = await openContext(browser, new URL(url).origin);
-  try {
-    const page = await context.newPage();
-    await page.goto(url, { waitUntil: "commit", timeout: 20_000 });
-    return true;
-  } catch {
-    return false;
-  } finally {
-    await context.close();
-  }
 }
 
 /** Runs steps in a fresh context and reports everything that went wrong. */
@@ -226,10 +180,7 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
   };
 
   signal?.throwIfAborted();
-  const browser = await chromium.launch({
-    // Linux containers and CI often can't use Chromium's own sandbox. Desktops can.
-    chromiumSandbox: process.platform !== "linux",
-  });
+  const browser = await launchBrowser();
   // Closing the browser makes every pending step fail at once.
   const stop = () => void browser.close();
   signal?.addEventListener("abort", stop, { once: true });
@@ -307,6 +258,7 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
         states: states.length,
         durationMs: Math.round(performance.now() - started),
       },
+      paths: [...knownPaths],
       truncated,
     };
   } catch (error) {

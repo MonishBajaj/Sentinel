@@ -1,9 +1,11 @@
-export type FindingKind = "uncaught-exception" | "http-5xx" | "console-error" | "broken-link";
+export type FindingKind =
+  "uncaught-exception" | "http-5xx" | "console-error" | "broken-link" | "wrong-behavior";
 
 /** One replayable browser step. A list of them reproduces a finding from a clean browser. */
 export type Step =
   | { type: "visit"; path: string }
   | { type: "click"; selector: string; label: string }
+  | { type: "double-click"; selector: string; label: string }
   | { type: "fill"; selector: string; label: string; value: string }
   | { type: "select"; selector: string; label: string; value: string };
 
@@ -13,6 +15,19 @@ export interface Signal {
   target: string;
   message: string;
   stack?: string;
+}
+
+/** Why something that raised no error is still wrong. Written by the AI explorer. */
+export interface Judgment {
+  expected: string;
+  actual: string;
+  /** What the expectation rests on. A quote has been checked to appear on the site. */
+  basis: string;
+  quote?: string;
+  /** Text that has to appear on the page, in this order, to show the problem. */
+  evidence: string[];
+  /** Text that must not appear. */
+  absent: string[];
 }
 
 export interface Finding extends Signal {
@@ -26,6 +41,7 @@ export interface Finding extends Signal {
   reproduced: number;
   attempts: number;
   status: "confirmed" | "flaky";
+  judgment?: Judgment;
   /** File name inside the output directory. */
   screenshot?: string;
 }
@@ -47,6 +63,8 @@ export interface CrawlResult {
   url: string;
   findings: Finding[];
   stats: { pages: number; actions: number; states: number; durationMs: number };
+  /** Every page that was found. */
+  paths: string[];
   /** True if a limit stopped the crawl before everything was explored. */
   truncated: boolean;
 }

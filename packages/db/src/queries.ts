@@ -1,7 +1,15 @@
 import type { Finding } from "@sentinel/crawler";
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { Database } from "./client.ts";
-import { evidence, findings, projects, runEvents, runs, type RunStats } from "./schema.ts";
+import {
+  evidence,
+  findings,
+  projects,
+  runEvents,
+  runs,
+  type AiStats,
+  type RunStats,
+} from "./schema.ts";
 
 export type Project = typeof projects.$inferSelect;
 export type Run = typeof runs.$inferSelect;
@@ -135,6 +143,7 @@ export async function getRunSnapshot(db: Database, id: string) {
     status: run.status,
     cancelRequested: run.cancelRequested,
     stats: run.stats,
+    ai: run.ai,
     truncated: run.truncated,
     error: run.error,
     project: { id: project.id, name: project.name, target: project.appPath ?? project.url ?? "" },
@@ -156,6 +165,7 @@ export async function getRunSnapshot(db: Database, id: string) {
         reproduced: finding.reproduced,
         attempts: finding.attempts,
         status: finding.status,
+        judgment: finding.judgment,
         screenshotId: files.find((file) => file.findingId === finding.id)?.id ?? null,
       })),
     serverLogId: files.find((file) => file.kind === "server-log")?.id ?? null,
@@ -216,16 +226,14 @@ export async function heartbeat(
 }
 
 export type Outcome =
-  | { status: "completed"; stats: RunStats; truncated: boolean }
+  | { status: "completed"; stats: RunStats; truncated: boolean; ai?: AiStats }
   | { status: "failed"; error: string }
   | { status: "cancelled" };
 
 /** Saves the result, unless the run was given up on in the meantime. */
 export async function finishRun(db: Database, runId: string, workerId: string, outcome: Outcome) {
-  const values =
-    outcome.status === "failed"
-      ? { ...outcome, error: clean(outcome.error).slice(0, MAX_ERROR) }
-      : outcome;
+  const values = clean(outcome);
+  if (values.status === "failed") values.error = values.error.slice(0, MAX_ERROR);
   await db
     .update(runs)
     .set({ ...values, finishedAt: sql`now()` })

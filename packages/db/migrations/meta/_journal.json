@@ -8,6 +8,13 @@
       "when": 1798531730760,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798568069017,
+      "tag": "0001_ai_explorer",
+      "breakpoints": true
     }
   ]
 }

@@ -83,10 +83,10 @@ export function stopShops() {
   for (const server of servers) server.kill();
 }
 
-/** Copies the shop and applies every reference patch. */
-export async function createFixedShop(bugs: Bug[]) {
-  const dir = path.join(workDir, "shop-fixed");
-  await rm(workDir, { recursive: true, force: true });
+/** Copies the shop and applies the reference patches of the given bugs. */
+export async function createFixedShop(bugs: Bug[], name = "shop-fixed") {
+  const dir = path.join(workDir, name);
+  await rm(dir, { recursive: true, force: true });
   await mkdir(workDir, { recursive: true });
   await cp(shopDir, dir, {
     recursive: true,

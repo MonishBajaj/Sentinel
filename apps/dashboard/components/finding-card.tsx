@@ -8,7 +8,43 @@ const KINDS: Record<Finding["kind"], string> = {
   "http-5xx": "Server error",
   "console-error": "Browser error",
   "broken-link": "Broken link",
+  "wrong-behavior": "Wrong behavior",
 };
+
+function Reasoning({ judgment }: { judgment: NonNullable<Finding["judgment"]> }) {
+  return (
+    <div className="mb-5 text-sm">
+      <dl className="grid gap-x-4 gap-y-2 sm:grid-cols-[auto_minmax(0,1fr)] [&_dt]:font-medium">
+        <dt>Expected</dt>
+        <dd>{judgment.expected}</dd>
+        <dt>Actual</dt>
+        <dd>{judgment.actual}</dd>
+        <dt>Why</dt>
+        <dd>
+          {judgment.basis}
+          {judgment.quote && (
+            <>
+              {" "}
+              The site says: <q>{judgment.quote}</q>
+            </>
+          )}
+        </dd>
+        <dt>Seen on the page</dt>
+        <dd className="font-mono wrap-anywhere">{judgment.evidence.join(", ")}</dd>
+        {judgment.absent.length > 0 && (
+          <>
+            <dt>Missing from it</dt>
+            <dd className="font-mono wrap-anywhere">{judgment.absent.join(", ")}</dd>
+          </>
+        )}
+      </dl>
+      <p className="mt-3 text-muted">
+        AI found this. The replays confirm what the page shows, but you decide whether it&apos;s
+        wrong.
+      </p>
+    </div>
+  );
+}
 
 export function FindingCard({ finding }: { finding: Finding }) {
   const screenshot = finding.screenshotId && `/api/evidence/${finding.screenshotId}`;
@@ -22,9 +58,13 @@ export function FindingCard({ finding }: { finding: Finding }) {
           Seen in {finding.reproduced} of {finding.attempts} replays
         </span>
       </div>
-      <h2 className="mb-4 font-mono text-base font-medium wrap-anywhere">
+      <h2
+        className={`mb-4 text-base font-medium wrap-anywhere ${finding.judgment ? "" : "font-mono"}`}
+      >
         {finding.message.split("\n")[0].slice(0, 300)}
       </h2>
+
+      {finding.judgment && <Reasoning judgment={finding.judgment} />}
 
       <div className="flex flex-wrap gap-6">
         <div className="min-w-0 flex-1 basis-64">

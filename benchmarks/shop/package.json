@@ -6,10 +6,13 @@
   "scripts": {
     "typecheck": "tsc",
     "verify": "node scripts/verify.ts",
-    "crawl": "node scripts/crawl.ts"
+    "crawl": "node scripts/crawl.ts",
+    "explore": "node scripts/explore.ts"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@sentinel/crawler": "workspace:*",
+    "@sentinel/explorer": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"

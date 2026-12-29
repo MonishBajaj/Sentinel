@@ -90,6 +90,8 @@ export function describeStep(step: Step): string {
       return `Open ${step.path}`;
     case "click":
       return `Click "${step.label}"`;
+    case "double-click":
+      return `Double-click "${step.label}"`;
     case "select":
       return `Choose "${step.value}" in "${step.label}"`;
     case "fill": {

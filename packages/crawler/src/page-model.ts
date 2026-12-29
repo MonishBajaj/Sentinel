@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import "./dom-helpers.ts";
 
 export type ControlKind = "button" | "text" | "email" | "number" | "select" | "toggle";
 
@@ -28,38 +29,7 @@ export interface PageModel {
 export function readPage(page: Page): Promise<PageModel> {
   // This function runs in the browser, so it can't use anything outside itself.
   return page.evaluate(() => {
-    const pathTo = (element: Element): string => {
-      const parts: string[] = [];
-      let node: Element | null = element;
-      while (node && node !== document.body) {
-        const parent: Element | null = node.parentElement;
-        const tag = node.localName;
-        const twins = parent ? [...parent.children].filter((child) => child.localName === tag) : [];
-        parts.unshift(twins.length > 1 ? `${tag}:nth-of-type(${twins.indexOf(node) + 1})` : tag);
-        node = parent;
-      }
-      return ["body", ...parts].join(" > ");
-    };
-
-    const labelOf = (element: Element): string => {
-      const input = element as HTMLInputElement;
-      const label = input.labels?.[0];
-      // Leave out the control's own text, such as the options of a wrapped select.
-      const labelText = label
-        ? [...label.childNodes]
-            .filter((node) => node !== element && !node.contains(element))
-            .map((node) => node.textContent)
-            .join(" ")
-        : "";
-      const text =
-        element.getAttribute("aria-label") ||
-        labelText.trim() ||
-        input.placeholder ||
-        (element.matches("button") ? element.textContent : "") ||
-        input.name ||
-        element.localName;
-      return text.replace(/\s+/g, " ").trim().slice(0, 80);
-    };
+    const { pathTo, labelOf } = window.__sentinel;
 
     const kindOf = (element: Element): ControlKind | null => {
       if (element.matches("button, [role=button]")) return "button";
