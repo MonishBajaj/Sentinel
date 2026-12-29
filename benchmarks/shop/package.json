@@ -5,9 +5,11 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc",
-    "verify": "node scripts/verify.ts"
+    "verify": "node scripts/verify.ts",
+    "crawl": "node scripts/crawl.ts"
   },
   "devDependencies": {
+    "@sentinel/crawler": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"

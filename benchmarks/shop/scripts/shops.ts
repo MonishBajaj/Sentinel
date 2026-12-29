@@ -1,0 +1,103 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { cp, mkdir, readFile, rm } from "node:fs/promises";
+import { createServer } from "node:net";
+import path from "node:path";
+
+export interface Bug {
+  id: string;
+  title: string;
+  patch: string;
+  /** What the crawler should report. Missing for bugs that raise no error. */
+  detect?: { kind: string; target: string };
+}
+
+export const benchmarkDir = path.resolve(import.meta.dirname, "..");
+const root = path.resolve(benchmarkDir, "../..");
+export const shopDir = path.join(root, "apps/shop");
+export const workDir = path.join(root, ".bench");
+const servers: ChildProcess[] = [];
+
+export async function readBugs(): Promise<Bug[]> {
+  return JSON.parse(await readFile(path.join(benchmarkDir, "bugs.json"), "utf8"));
+}
+
+export function run(command: string, args: string[], cwd: string, env = {}) {
+  return new Promise<{ code: number | null; stdout: string; output: string }>((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: { ...process.env, ...env } });
+    let stdout = "";
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+      output += chunk;
+    });
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code, stdout, output }));
+  });
+}
+
+export async function mustRun(command: string, args: string[], cwd: string, env = {}) {
+  const result = await run(command, args, cwd, env);
+  if (result.code !== 0) throw new Error(`${command} ${args.join(" ")} failed\n${result.output}`);
+}
+
+export function bin(dir: string, ...parts: string[]) {
+  return path.join(dir, "node_modules", ...parts);
+}
+
+function freePort() {
+  return new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => {
+        if (address && typeof address === "object") resolve(address.port);
+        else reject(new Error("Could not find a free port"));
+      });
+    });
+  });
+}
+
+/** Builds the shop in `dir` and serves it. Call `stopShops` when done. */
+export async function serveShop(dir: string) {
+  await mustRun(process.execPath, [bin(dir, "next/dist/bin/next"), "build"], dir);
+  const port = await freePort();
+  const url = `http://127.0.0.1:${port}`;
+  const args = [bin(dir, "next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)];
+  const server = spawn(process.execPath, args, { cwd: dir, stdio: "ignore" });
+  servers.push(server);
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (server.exitCode !== null) break;
+    const ready = await fetch(url).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (ready) return url;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`The shop in ${dir} did not start`);
+}
+
+export function stopShops() {
+  for (const server of servers) server.kill();
+}
+
+/** Copies the shop and applies every reference patch. */
+export async function createFixedShop(bugs: Bug[]) {
+  const dir = path.join(workDir, "shop-fixed");
+  await rm(workDir, { recursive: true, force: true });
+  await mkdir(workDir, { recursive: true });
+  await cp(shopDir, dir, {
+    recursive: true,
+    verbatimSymlinks: true,
+    filter: (source) => path.relative(shopDir, source).split(path.sep)[0] !== ".next",
+  });
+  for (const bug of bugs) {
+    // The ceiling stops git from finding the outer repository, so paths resolve from `dir`.
+    await mustRun("git", ["apply", path.join(benchmarkDir, bug.patch)], dir, {
+      GIT_CEILING_DIRECTORIES: workDir,
+    });
+  }
+  return dir;
+}

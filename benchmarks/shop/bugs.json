@@ -10,7 +10,11 @@
     "actual": "The server responds with a 500.",
     "file": "app/products/[slug]/page.tsx",
     "rootCause": "The optional dimensions field is destructured behind a non-null assertion, but gift cards have no dimensions.",
-    "patch": "patches/SHOP-001.patch"
+    "patch": "patches/SHOP-001.patch",
+    "detect": {
+      "kind": "http-5xx",
+      "target": "GET /products/gift-card"
+    }
   },
   {
     "id": "SHOP-002",
@@ -23,7 +27,11 @@
     "actual": "The page crashes with an invalid regular expression error.",
     "file": "lib/catalog.ts",
     "rootCause": "filterProducts passes raw user input to the RegExp constructor.",
-    "patch": "patches/SHOP-002.patch"
+    "patch": "patches/SHOP-002.patch",
+    "detect": {
+      "kind": "uncaught-exception",
+      "target": "Invalid regular expression"
+    }
   },
   {
     "id": "SHOP-003",
@@ -92,7 +100,11 @@
     "actual": "The API responds with 500.",
     "file": "app/api/newsletter/route.ts",
     "rootCause": "The handler calls trim on body.email without checking that it is a string.",
-    "patch": "patches/SHOP-007.patch"
+    "patch": "patches/SHOP-007.patch",
+    "detect": {
+      "kind": "http-5xx",
+      "target": "POST /api/newsletter"
+    }
   },
   {
     "id": "SHOP-008",
@@ -139,6 +151,10 @@
     "actual": "The image request returns 404 and the browser logs an error.",
     "file": "lib/products.ts",
     "rootCause": "The image path uses travel_mug.svg, but the file is travel-mug.svg.",
-    "patch": "patches/SHOP-010.patch"
+    "patch": "patches/SHOP-010.patch",
+    "detect": {
+      "kind": "console-error",
+      "target": "GET /products/travel_mug.svg"
+    }
   }
 ]
