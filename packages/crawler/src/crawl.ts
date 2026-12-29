@@ -88,6 +88,20 @@ async function perform(page: Page, step: Step, origin: string) {
   }
 }
 
+/** Checks that the app answers at all. Any HTTP response counts, even an error page. */
+async function isReachable(browser: Browser, url: string): Promise<boolean> {
+  const context = await openContext(browser, new URL(url).origin);
+  try {
+    const page = await context.newPage();
+    await page.goto(url, { waitUntil: "commit", timeout: 20_000 });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await context.close();
+  }
+}
+
 /** Runs steps in a fresh context and reports everything that went wrong. */
 async function observe(
   browser: Browser,
@@ -172,7 +186,7 @@ async function confirm(
  * It clicks and submits whatever it finds, so only point it at a site you can reset.
  */
 export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
-  const { maxPages = 60, maxActions = 300, outDir, onProgress } = options;
+  const { maxPages = 60, maxActions = 300, outDir, signal, onProgress, onFinding } = options;
   const origin = new URL(options.url).origin;
   const started = performance.now();
   if (outDir) await prepareOutput(outDir);
@@ -211,11 +225,20 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
     }
   };
 
+  signal?.throwIfAborted();
   const browser = await chromium.launch({
     // Linux containers and CI often can't use Chromium's own sandbox. Desktops can.
     chromiumSandbox: process.platform !== "linux",
   });
+  // Closing the browser makes every pending step fail at once.
+  const stop = () => void browser.close();
+  signal?.addEventListener("abort", stop, { once: true });
   try {
+    // Without this, an app that isn't running would look like one with no problems.
+    if (!(await isReachable(browser, options.url))) {
+      throw new Error(`Couldn't open ${options.url}. Is the app running?`);
+    }
+
     // Results are handled wave by wave and in order, so every crawl takes the same route.
     for (let index = 0; index < states.length; index += 1) {
       const state = states[index];
@@ -223,6 +246,7 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
       const tried = new Map<string, number>();
 
       for (;;) {
+        signal?.throwIfAborted();
         const paths = [...knownPaths].filter((pathname) => !visited.has(pathname));
         if (paths.length === 0) break;
         paths.forEach((pathname) => visited.add(pathname));
@@ -261,8 +285,19 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
     if (candidates.length > 0) onProgress?.(`Replaying ${candidates.length} possible problems`);
     const findings = await mapInParallel(
       candidates.map((candidate, index) => ({ ...candidate, id: `F-${index + 1}` })),
-      ({ id, signal, observation }) => confirm(browser, origin, id, signal, observation, outDir),
+      async (candidate) => {
+        const { id, observation } = candidate;
+        const finding = await confirm(browser, origin, id, candidate.signal, observation, outDir);
+        // A cancelled replay fails too, which would make a real bug look flaky.
+        signal?.throwIfAborted();
+        await onFinding?.(finding);
+        return finding;
+      },
     );
+    signal?.throwIfAborted();
+    if (!(await isReachable(browser, options.url))) {
+      throw new Error("The app stopped responding during the crawl.");
+    }
     return {
       url: options.url,
       findings,
@@ -274,7 +309,11 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
       },
       truncated,
     };
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
+    signal?.removeEventListener("abort", stop);
     await browser.close();
   }
 }

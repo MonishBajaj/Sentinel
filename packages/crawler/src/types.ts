@@ -36,7 +36,11 @@ export interface CrawlOptions {
   maxActions?: number;
   /** Directory for screenshots. */
   outDir?: string;
+  /** Stops the crawl and makes it reject. */
+  signal?: AbortSignal;
   onProgress?: (message: string) => void;
+  /** Called as soon as each finding has been replayed. */
+  onFinding?: (finding: Finding) => void | Promise<void>;
 }
 
 export interface CrawlResult {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Control, PageModel } from "../src/page-model.ts";
+import { isLocalUrl } from "../src/local-url.ts";
 import { describeStep, planActions } from "../src/plan.ts";
 import { dropEchoes, normalize } from "../src/signals.ts";
 
@@ -63,4 +64,11 @@ it("describes steps in plain words", () => {
   expect(describeStep({ ...field, value: "(" })).toBe('Type ( into "Search"');
   expect(describeStep({ ...field, value: "" })).toBe('Clear "Search"');
   expect(describeStep({ ...field, value: "x".repeat(99) })).toContain("99 characters");
+});
+
+it("only accepts sites on this computer", () => {
+  expect(isLocalUrl("http://localhost:3000/shop")).toBe(true);
+  expect(isLocalUrl("http://127.0.0.1:3000")).toBe(true);
+  const others = ["https://example.com", "http://localhost.example.com", "file:///etc", "", "x"];
+  expect(others.filter(isLocalUrl)).toEqual([]);
 });

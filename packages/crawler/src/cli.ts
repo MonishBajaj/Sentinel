@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { serveApp, type ServedApp } from "@sentinel/sandbox";
 import { crawl } from "./crawl.ts";
+import { isLocalUrl } from "./local-url.ts";
 import type { Finding } from "./types.ts";
 
 const USAGE = `Usage: pnpm crawl <app> [--out <dir>]
@@ -19,8 +20,6 @@ Options:
   --out <dir>   Where to write report.json and screenshots (default sentinel-report)
 
 Exit codes: 0 nothing found, 1 problems found, 2 the crawl couldn't run.`;
-
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 function findRepo(start: string): string {
   let dir = start;
@@ -53,7 +52,7 @@ async function main() {
     process.exitCode = values.help ? 0 : 2;
     return;
   }
-  if (values.url && !LOCAL_HOSTS.includes(new URL(values.url).hostname)) {
+  if (values.url && !isLocalUrl(values.url)) {
     throw new Error("The crawler submits forms, so it only runs against apps on this computer.");
   }
 

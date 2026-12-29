@@ -129,6 +129,42 @@ describe("crawl", () => {
     expect(contacted).toBe(0);
   });
 
+  it("reports findings as they are confirmed", async () => {
+    const url = await site({ "/": `<a href="/a">A</a><a href="/b">B</a>` });
+    const live: string[] = [];
+    const { findings } = await crawl({ url, onFinding: ({ id }) => void live.push(id) });
+    expect(live.sort()).toEqual(findings.map((finding) => finding.id));
+    expect(live).toHaveLength(2);
+  });
+
+  it("rejects when cancelled, without reporting half-checked findings", async () => {
+    const controller = new AbortController();
+    const url = await site({ "/": `<a href="/a">A</a><a href="/b">B</a>` });
+    let reported = 0;
+    const crawling = crawl({
+      url,
+      signal: controller.signal,
+      onProgress: (message) => {
+        if (message.startsWith("Replaying")) setTimeout(() => controller.abort(), 50);
+      },
+      onFinding: () => void (reported += 1),
+    });
+    await expect(crawling).rejects.toThrow("aborted");
+    expect(reported).toBe(0);
+  });
+
+  it("fails when the app isn't running or stops partway", async () => {
+    await expect(crawl({ url: "http://127.0.0.1:1" })).rejects.toThrow("Is the app running?");
+
+    let requests = 0;
+    const url = await serve((request, response) => {
+      if (++requests > 3) return void request.socket.destroy();
+      response.writeHead(200, { "Content-Type": "text/html" });
+      response.end(`<link rel="icon" href="data:,"><button>A</button><button>B</button>`);
+    });
+    await expect(crawl({ url })).rejects.toThrow("stopped responding");
+  });
+
   it("stops at its limits and says so", async () => {
     const url = await serve((request, response) => {
       const page = Number(request.url?.slice(1)) || 0;
