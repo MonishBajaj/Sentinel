@@ -2,7 +2,7 @@
 
 Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 2 of 10.** The benchmark and the sandbox runner work. The agent itself isn't built yet.
+> **Status: week 3 of 10.** The benchmark, sandbox and crawler work. The crawler finds 4 of the 10 planted bugs with no false alarms. Diagnosis and fixes aren't built yet.
 
 ## What's here
 
@@ -11,6 +11,7 @@ Sentinel will test a web app continuously, trace each failure to its root cause,
 | `apps/shop`        | A small Next.js shop with 10 planted bugs                            |
 | `benchmarks/shop`  | The answer key: triggers, expected behaviour, specs, reference fixes |
 | `packages/sandbox` | Installs, builds and tests an app in a locked-down container         |
+| `packages/crawler` | Explores an app in a real browser and reports what is broken         |
 
 The shop's own unit tests pass despite the bugs, as they often do in real projects.
 
@@ -61,6 +62,28 @@ Add `--out result.json` to save the full result. The first run also builds the s
 
 Current limits: pnpm repos only, no `workspace:` dependencies, no private registries, no disk quota, and packages can be downloaded from any host. Containers share the host's kernel, so this isn't strong enough to run strangers' code as a public service.
 
+## Crawl an app
+
+Run `pnpm --filter @sentinel/crawler exec playwright install chromium` once first. Then either crawl an app inside the sandbox:
+
+```bash
+pnpm crawl apps/shop
+```
+
+or one that is already running on your computer:
+
+```bash
+pnpm crawl --url http://localhost:3000
+```
+
+The crawler opens every page it can reach, presses every button, tries every option and submits every form with empty, valid and awkward input. It reports uncaught exceptions, 5xx responses, console errors, missing files and broken links. Each finding comes with the shortest steps it found and a screenshot, and is replayed three times from a clean browser. Findings that don't repeat every time are marked flaky.
+
+Results go to `sentinel-report/`. Because the crawler really does click and submit everything, it only accepts apps on your own computer.
+
+With `pnpm crawl <app>`, the app runs in the offline sandbox but its pages open in a browser on your computer. That browser can only reach the app. On Linux, Chromium's own sandbox is off, so only crawl code you trust there.
+
+`pnpm bench:crawl` scores the crawler on the planted bugs, and on the fixed shop to catch false alarms.
+
 ## Planted bugs
 
 | ID       | Bug                                                | Signal             |
@@ -82,7 +105,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 
 - [x] Week 1: sample shop, answer key, CI
 - [x] Week 2: sandbox runner
-- [ ] Week 3: crawler and detectors
+- [x] Week 3: crawler and detectors
 - [ ] Week 4: dashboard and job queue
 - [ ] Week 5: AI explorer
 - [ ] Week 6: diagnosis and reproduction tests

@@ -42,6 +42,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sentinel/benchmark-shop exec playwright install --with-deps chromium
       - run: pnpm bench:verify
+      - run: pnpm bench:crawl
+      - run: pnpm test:browser
 
   sandbox:
     runs-on: ubuntu-latest
