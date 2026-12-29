@@ -5,12 +5,14 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { docker, mustDocker } from "./docker.ts";
-import { createSnapshot, inspectApp } from "./snapshot.ts";
+import { createSnapshot, inspectApp, type AppInfo } from "./snapshot.ts";
+import { openTunnel, type Tunnel } from "./tunnel.ts";
 import { parseVitestReport } from "./vitest-report.ts";
 import type {
   SandboxLimits,
   SandboxOptions,
   SandboxResult,
+  ServedApp,
   StepName,
   StepResult,
   StepStatus,
@@ -29,6 +31,9 @@ const packageDir = path.resolve(import.meta.dirname, "..");
 const REPO = "/workspace/repo";
 const REPORT = "/workspace/vitest-report.json";
 const CA = "/workspace/ca.pem";
+const AGENT_DIR = "/workspace/agent";
+const SERVER_LOG = "/workspace/server.log";
+const PORT = 3000;
 const MAX_REPORT = 5_000_000;
 
 // The complete environment of every step. Nothing is inherited from the host.
@@ -83,9 +88,15 @@ async function startContainer(name: string, image: string, limits: SandboxLimits
   ]);
 }
 
-async function copyIn(name: string, dir: string, signal?: AbortSignal) {
+async function copyIn(
+  name: string,
+  dir: string,
+  target: string,
+  signal?: AbortSignal,
+  files = ["."],
+) {
   // COPYFILE_DISABLE stops macOS from adding "._" metadata files.
-  const tar = spawn("tar", ["-cf", "-", "-C", dir, "."], {
+  const tar = spawn("tar", ["-cf", "-", "-C", dir, ...files], {
     env: { ...process.env, COPYFILE_DISABLE: "1" },
     stdio: ["ignore", "pipe", "ignore"],
   });
@@ -95,78 +106,101 @@ async function copyIn(name: string, dir: string, signal?: AbortSignal) {
       code === 0 ? resolve() : reject(new Error(`tar exited with code ${code}`)),
     );
   });
-  const unpack = `mkdir -p ${REPO} && tar -xf - --no-same-owner -C ${REPO}`;
+  const unpack = `mkdir -p ${target} && tar -xf - --no-same-owner -C ${target}`;
   await Promise.all([
     packed,
     mustDocker(["exec", "--interactive", name, "sh", "-c", unpack], { input: tar.stdout, signal }),
   ]);
 }
 
+interface Session {
+  app: AppInfo;
+  name: string;
+  limits: SandboxLimits;
+  steps: StepResult[];
+  /** Set once a step has forced the container to stop. */
+  stopped: string | undefined;
+  run: (step: StepName, command: string[], workdir?: string, env?: string[]) => Promise<StepResult>;
+  skip: (step: StepName, reason: string) => void;
+  close: () => Promise<void>;
+}
+
 /**
- * Installs, builds and tests an app inside a locked-down container.
+ * Starts a container holding a copy of the app, installs its packages, takes the
+ * network away and builds it.
  *
  * The network is on only while packages download, and install scripts are off, so
  * no code from the project or its dependencies runs until the network is gone.
- *
- * A failing app is a normal result. This throws only when the sandbox itself fails.
  */
-export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
+async function openSession(options: SandboxOptions): Promise<Session> {
   const { repoDir, caFile, signal, onStep } = options;
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
-  const started = performance.now();
   const app = await inspectApp(repoDir, options.appPath);
   const appDir = path.posix.join(REPO, app.appPath);
   const name = `sentinel-${randomUUID()}`;
-  const steps: StepResult[] = [];
-  let stopped: string | undefined;
 
   const record = (step: StepResult) => {
-    steps.push(step);
+    session.steps.push(step);
     onStep?.(step);
     return step;
   };
 
-  const skip = (step: StepName, reason: string) =>
-    record({ name: step, status: "skipped", exitCode: null, durationMs: 0, output: reason });
+  const session: Session = {
+    app,
+    name,
+    limits,
+    steps: [],
+    stopped: undefined,
 
-  const run = async (step: StepName, command: string[], workdir = appDir, env: string[] = []) => {
-    const begun = performance.now();
-    const result = await docker(
-      ["exec", `--workdir=${workdir}`, ...env.map((entry) => `--env=${entry}`), name, ...command],
-      { timeoutMs: limits.stepTimeoutMs, signal },
-    );
+    skip(step, reason) {
+      record({ name: step, status: "skipped", exitCode: null, durationMs: 0, output: reason });
+    },
 
-    let status: StepStatus = result.exitCode === 0 ? "passed" : "failed";
-    if (result.timedOut) {
-      status = "timed-out";
-    } else if (status === "failed") {
-      const state = await mustDocker(["inspect", "--format={{.State.OOMKilled}}", name], {
-        signal,
-      });
-      if (state === "true") status = "out-of-memory";
-    }
-    // After either of these the container may hold runaway or missing processes.
-    if (status === "timed-out" || status === "out-of-memory") {
-      stopped = `The ${step} step ${status === "timed-out" ? "timed out" : "ran out of memory"}.`;
-      await mustDocker(["kill", name], { signal });
-    }
+    async run(step, command, workdir = appDir, env = []) {
+      const begun = performance.now();
+      const result = await docker(
+        ["exec", `--workdir=${workdir}`, ...env.map((entry) => `--env=${entry}`), name, ...command],
+        { timeoutMs: limits.stepTimeoutMs, signal },
+      );
 
-    const report: StepResult = {
-      name: step,
-      status,
-      exitCode: result.timedOut ? null : result.exitCode,
-      durationMs: Math.round(performance.now() - begun),
-      output: result.output.trim(),
-    };
-    if (step === "test" && app.usesVitest && !stopped) {
-      const json = await docker(["exec", name, "head", "-c", String(MAX_REPORT), REPORT], {
-        maxOutput: MAX_REPORT,
-        signal,
-      });
-      const tests = json.exitCode === 0 ? parseVitestReport(json.output, appDir) : undefined;
-      if (tests) report.tests = tests;
-    }
-    return record(report);
+      let status: StepStatus = result.exitCode === 0 ? "passed" : "failed";
+      if (result.timedOut) {
+        status = "timed-out";
+      } else if (status === "failed") {
+        const state = await mustDocker(["inspect", "--format={{.State.OOMKilled}}", name], {
+          signal,
+        });
+        if (state === "true") status = "out-of-memory";
+      }
+      // After either of these the container may hold runaway or missing processes.
+      if (status === "timed-out" || status === "out-of-memory") {
+        const reason = status === "timed-out" ? "timed out" : "ran out of memory";
+        session.stopped = `The ${step} step ${reason}.`;
+        await mustDocker(["kill", name], { signal });
+      }
+
+      const report: StepResult = {
+        name: step,
+        status,
+        exitCode: result.timedOut ? null : result.exitCode,
+        durationMs: Math.round(performance.now() - begun),
+        output: result.output.trim(),
+      };
+      if (step === "test" && app.usesVitest && !session.stopped) {
+        const json = await docker(["exec", name, "head", "-c", String(MAX_REPORT), REPORT], {
+          maxOutput: MAX_REPORT,
+          signal,
+        });
+        const tests = json.exitCode === 0 ? parseVitestReport(json.output, appDir) : undefined;
+        if (tests) report.tests = tests;
+      }
+      return record(report);
+    },
+
+    // No abort signal here: cleanup has to run after a cancelled run too.
+    async close() {
+      await docker(["rm", "--force", "--volumes", name]);
+    },
   };
 
   const snapshot = await mkdtemp(path.join(tmpdir(), "sentinel-"));
@@ -174,7 +208,7 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
     await createSnapshot(repoDir, app.appPath, snapshot);
     const image = await ensureImage(caFile, signal);
     await startContainer(name, image, limits);
-    await copyIn(name, snapshot, signal);
+    await copyIn(name, snapshot, REPO, signal);
     if (caFile) {
       await mustDocker(["exec", "--interactive", name, "sh", "-c", `cat > ${CA}`], {
         input: createReadStream(caFile),
@@ -182,7 +216,7 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
       });
     }
 
-    const install = await run(
+    const install = await session.run(
       "install",
       [
         "pnpm",
@@ -195,26 +229,40 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
       REPO,
       caFile ? [`NODE_EXTRA_CA_CERTS=${CA}`] : [],
     );
-
     if (install.status !== "passed") {
-      skip("build", "Packages didn't install.");
-      skip("test", "Packages didn't install.");
-    } else {
-      await mustDocker(["network", "disconnect", "bridge", name], { signal });
-
-      if (app.hasBuild) await run("build", ["pnpm", "run", "build"]);
-      else skip("build", "The app has no build script.");
-
-      const vitest = ["pnpm", "exec", "vitest", "run", "--reporter=json", `--outputFile=${REPORT}`];
-      if (stopped) skip("test", stopped);
-      else if (app.usesVitest) await run("test", vitest);
-      else if (app.hasTest) await run("test", ["pnpm", "run", "test"]);
-      else skip("test", "The app has no tests.");
+      session.stopped ??= "Packages didn't install.";
+      session.skip("build", session.stopped);
+      return session;
     }
+
+    await mustDocker(["network", "disconnect", "bridge", name], { signal });
+    if (app.hasBuild) await session.run("build", ["pnpm", "run", "build"]);
+    else session.skip("build", "The app has no build script.");
+    return session;
+  } catch (error) {
+    await session.close();
+    throw error;
   } finally {
-    // No abort signal here: cleanup has to run after a cancelled run too.
-    await docker(["rm", "--force", "--volumes", name]);
     await rm(snapshot, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Installs, builds and tests an app inside a locked-down container.
+ * A failing app is a normal result. This throws only when the sandbox itself fails.
+ */
+export async function runSandbox(options: SandboxOptions): Promise<SandboxResult> {
+  const started = performance.now();
+  const session = await openSession(options);
+  const { app, limits, steps } = session;
+  try {
+    const vitest = ["pnpm", "exec", "vitest", "run", "--reporter=json", `--outputFile=${REPORT}`];
+    if (session.stopped) session.skip("test", session.stopped);
+    else if (app.usesVitest) await session.run("test", vitest);
+    else if (app.hasTest) await session.run("test", ["pnpm", "run", "test"]);
+    else session.skip("test", "The app has no tests.");
+  } finally {
+    await session.close();
   }
 
   const ok = steps.every((step) => step.status === "passed" || step.status === "skipped");
@@ -225,4 +273,60 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
     durationMs: Math.round(performance.now() - started),
     steps,
   };
+}
+
+/**
+ * Installs, builds and starts an app inside a locked-down container, and returns a
+ * local URL for it. The container stays offline. The caller must call `close`.
+ */
+export async function serveApp(options: SandboxOptions): Promise<ServedApp> {
+  const { signal } = options;
+  const session = await openSession(options);
+  const { app, name, limits, steps } = session;
+  let tunnel: Tunnel | undefined;
+
+  const close = async () => {
+    tunnel?.close();
+    await session.close();
+  };
+  const logs = async () =>
+    (await docker(["exec", name, "tail", "--bytes=20000", SERVER_LOG])).output.trim();
+
+  try {
+    const broken = steps.find((step) => step.status !== "passed" && step.status !== "skipped");
+    if (broken) throw new Error(`The ${broken.name} step ${broken.status}:\n${broken.output}`);
+    if (!app.hasStart) throw new Error("The app has no start script.");
+
+    const start = `exec pnpm run start > ${SERVER_LOG} 2>&1`;
+    const workdir = path.posix.join(REPO, app.appPath);
+    await mustDocker(
+      ["exec", "--detach", `--workdir=${workdir}`, `--env=PORT=${PORT}`, name, "sh", "-c", start],
+      { signal },
+    );
+    await copyIn(name, import.meta.dirname, AGENT_DIR, signal, ["frames.ts", "tunnel-agent.ts"]);
+    tunnel = await openTunnel(name, PORT, `${AGENT_DIR}/tunnel-agent.ts`);
+
+    const deadline = performance.now() + Math.min(limits.stepTimeoutMs, 60_000);
+    while (!(await responds(tunnel.url))) {
+      signal?.throwIfAborted();
+      if (performance.now() > deadline) {
+        throw new Error(`The app didn't start listening on port ${PORT}:\n${await logs()}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return { url: tunnel.url, steps, logs, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
+
+async function responds(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: "manual" });
+    await response.body?.cancel();
+    return true;
+  } catch {
+    return false;
+  }
 }

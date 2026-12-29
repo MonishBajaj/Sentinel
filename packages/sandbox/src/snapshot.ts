@@ -21,6 +21,7 @@ export interface AppInfo {
   appPath: string;
   hasBuild: boolean;
   hasTest: boolean;
+  hasStart: boolean;
   usesVitest: boolean;
 }
 
@@ -54,6 +55,7 @@ export async function inspectApp(repoDir: string, requestedPath: string): Promis
     appPath: relative.split(path.sep).join("/") || ".",
     hasBuild: Boolean(manifest.scripts?.build),
     hasTest: Boolean(manifest.scripts?.test),
+    hasStart: Boolean(manifest.scripts?.start),
     usesVitest: "vitest" in dependencies,
   };
 }

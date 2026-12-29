@@ -52,3 +52,11 @@ export interface SandboxResult {
   durationMs: number;
   steps: StepResult[];
 }
+
+export interface ServedApp {
+  url: string;
+  steps: StepResult[];
+  /** The end of the server's own output, such as stack traces for 500 responses. */
+  logs: () => Promise<string>;
+  close: () => Promise<void>;
+}

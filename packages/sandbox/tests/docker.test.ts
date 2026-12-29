@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mustDocker } from "../src/docker.ts";
-import { CONTAINER_LABEL, ensureImage, runSandbox } from "../src/sandbox.ts";
+import { CONTAINER_LABEL, ensureImage, runSandbox, serveApp } from "../src/sandbox.ts";
 import type { SandboxLimits } from "../src/types.ts";
 import { createRepo, manifest } from "./fixture.ts";
 
@@ -128,6 +128,48 @@ describe.concurrent("sandbox", () => {
     });
     const result = await sandbox(repo, { processes: 100 });
     expect(result.steps[1].output).toContain("\nLIMITED");
+  });
+
+  it("serves an app through the tunnel while it stays offline", async () => {
+    const repo = await createRepo({
+      "package.json": manifest({ start: "node server.js" }),
+      "server.js": `
+        require("node:http").createServer(async (request, response) => {
+          if (request.url === "/network") {
+            const online = await fetch("http://1.1.1.1", { signal: AbortSignal.timeout(3000) })
+              .then(() => "online", () => "offline");
+            return response.end(online);
+          }
+          console.log("got " + request.url);
+          request.pipe(response);
+        }).listen(process.env.PORT);
+      `,
+    });
+    const app = await serveApp({ repoDir: repo, appPath: ".", caFile });
+    try {
+      // Large, parallel and different, so mixed-up connections would be noticed.
+      const bodies = ["a", "b", "c", "d"].map((letter) => letter.repeat(3_000_000));
+      const echoes = await Promise.all(
+        bodies.map(async (body) =>
+          (await fetch(`${app.url}/echo`, { method: "POST", body })).text(),
+        ),
+      );
+      expect(echoes.every((echo, index) => echo === bodies[index])).toBe(true);
+      expect(await (await fetch(`${app.url}/network`)).text()).toBe("offline");
+      expect(await app.logs()).toContain("got /echo");
+    } finally {
+      await app.close();
+    }
+    await expect(fetch(app.url)).rejects.toThrow();
+  });
+
+  it("explains why an app didn't start", async () => {
+    const repo = await createRepo({
+      "package.json": manifest({ start: "node -e 'throw Error(`no database`)'" }),
+    });
+    await expect(
+      serveApp({ repoDir: repo, appPath: ".", caFile, limits: { stepTimeoutMs: 4_000 } }),
+    ).rejects.toThrow("no database");
   });
 
   it("cleans up when cancelled", async () => {

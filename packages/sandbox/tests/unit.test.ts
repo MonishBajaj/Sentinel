@@ -2,6 +2,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { createFrameReader, encodeFrame } from "../src/frames.ts";
 import { createSnapshot, inspectApp } from "../src/snapshot.ts";
 import { parseVitestReport } from "../src/vitest-report.ts";
 import { createRepo, manifest } from "./fixture.ts";
@@ -89,5 +90,21 @@ describe("parseVitestReport", () => {
     for (const json of ["", "{", "null", "[]", '{"testResults":5}']) {
       expect(parseVitestReport(json, "/app")).toBeUndefined();
     }
+  });
+});
+
+describe("tunnel frames", () => {
+  it("survive being split at every byte", () => {
+    const frames = [encodeFrame(1, 0), encodeFrame(2, 1, Buffer.from("hello")), encodeFrame(1, 2)];
+    const seen: string[] = [];
+    const read = createFrameReader((id, type, data) => seen.push(`${id}:${type}:${data}`));
+    for (const byte of Buffer.concat(frames)) read(Buffer.from([byte]));
+    expect(seen).toEqual(["1:0:", "2:1:hello", "1:2:"]);
+  });
+
+  it("reject absurd lengths", () => {
+    const header = encodeFrame(1, 1);
+    header.writeUInt32BE(0xffffffff, 5);
+    expect(() => createFrameReader(() => {})(header)).toThrow("too large");
   });
 });
