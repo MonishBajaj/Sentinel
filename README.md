@@ -2,21 +2,23 @@
 
 Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 5 of 10.** The benchmark, sandbox, crawler, dashboard and AI explorer work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6 and hasn't been scored yet. Diagnosis and fixes aren't built yet.
+> **Status: week 6 of 10.** The benchmark, sandbox, crawler, dashboard, AI explorer and diagnosis work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6. The explorer and the diagnosis haven't been scored with a real model yet. Fixes aren't built yet.
 
 ## What's here
 
-| Path                | Contents                                                             |
-| ------------------- | -------------------------------------------------------------------- |
-| `apps/shop`         | A small Next.js shop with 10 planted bugs                            |
-| `benchmarks/shop`   | The answer key: triggers, expected behaviour, specs, reference fixes |
-| `packages/sandbox`  | Installs, builds and tests an app in a locked-down container         |
-| `apps/dashboard`    | Next.js dashboard to start runs and watch them live                  |
-| `apps/worker`       | Takes queued runs and does them                                      |
-| `packages/db`       | Postgres schema, migrations and the job queue                        |
-| `packages/crawler`  | Explores an app in a real browser and reports what is broken         |
-| `packages/explorer` | Lets Claude look for wrong behaviour that raises no error            |
-| `apps/cli`          | The `pnpm crawl` command                                             |
+| Path                 | Contents                                                             |
+| -------------------- | -------------------------------------------------------------------- |
+| `apps/shop`          | A small Next.js shop with 10 planted bugs                            |
+| `benchmarks/shop`    | The answer key: triggers, expected behaviour, specs, reference fixes |
+| `packages/sandbox`   | Installs, builds and tests an app in a locked-down container         |
+| `apps/dashboard`     | Next.js dashboard to start runs and watch them live                  |
+| `apps/worker`        | Takes queued runs and does them                                      |
+| `packages/db`        | Postgres schema, migrations and the job queue                        |
+| `packages/crawler`   | Explores an app in a real browser and reports what is broken         |
+| `packages/diagnosis` | Finds the cause in the source and writes a failing test              |
+| `packages/agent`     | The AI loop, budget and tool checks that both share                  |
+| `packages/explorer`  | Lets Claude look for wrong behaviour that raises no error            |
+| `apps/cli`           | The `pnpm crawl` command                                             |
 
 The shop's own unit tests pass despite the bugs, as they often do in real projects.
 
@@ -141,6 +143,27 @@ This explores the shop with and without its bugs, so it can cost up to twice the
 
 `pnpm bench:explore --check` runs the same thing with a script in place of the model. It's free and runs in CI. It proves that the tools can show all 6 bugs and that the scoring works, but the script knows the answers, so it isn't a score.
 
+## Diagnose problems
+
+With an AI budget, `pnpm crawl <app>` and dashboard runs of a folder go on to explain each confirmed problem. Claude reads the app's source code and hands in two things: the lines that cause the problem, and a test that fails because of it. The command line saves the tests as `sentinel-report/F-1.spec.ts` and so on. Exploring gets up to half of the budget, and diagnosis gets the rest.
+
+As with exploring, code checks what the model says:
+
+- **The test has to fail** on one of its checks in three out of three runs. A test that passes, fails only sometimes, or can't get through its steps is turned down.
+- **The model never writes test code.** It fills in what should be on the page, and Sentinel writes the Playwright test from that and the steps it already replayed. So page text or a confused model can't run code on your computer.
+- **Causes are quoted, not described.** The quoted lines must be in the file exactly once, and Sentinel works out the line numbers.
+- **It only sees the app's folder.** `.env` files, `.npmrc`, links and everything outside the folder are left out. The code it reads is sent to the Claude API, so keep secrets out of source files.
+
+A failing test shows that the problem is real, not that the cause is right. That's only proven when a fix makes the test pass, which is the next step on the roadmap.
+
+### Score it
+
+```bash
+pnpm bench:diagnose --budget 0.5
+```
+
+The budget is per bug, so this can cost up to 10 times as much. For each of the 10 bugs it checks that the first file named is the one the reference fix changes, and that the test passes once only that bug is fixed. `--check` does the same with a script in place of the model, free of charge and in CI. As before, that isn't a score.
+
 ## Planted bugs
 
 | ID       | Bug                                                | Signal             |
@@ -165,7 +188,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 - [x] Week 3: crawler and detectors
 - [x] Week 4: dashboard and job queue
 - [x] Week 5: AI explorer
-- [ ] Week 6: diagnosis and reproduction tests
+- [x] Week 6: diagnosis and reproduction tests
 - [ ] Week 7: fix and verify loop
 - [ ] Week 8: GitHub App and pull requests
 - [ ] Week 9: 30 bugs and measured results

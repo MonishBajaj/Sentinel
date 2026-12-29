@@ -16,6 +16,7 @@ import {
   getRunSnapshot,
   heartbeat,
   listProjects,
+  saveDiagnosis,
   startRun,
 } from "../src/queries.ts";
 
@@ -146,6 +147,19 @@ describe("results", () => {
     const snapshot = await getRunSnapshot(db, id);
     expect(snapshot?.findings[0].judgment).toEqual(judgment);
     expect(snapshot?.ai).toEqual({ ...ai, summary: "All good" });
+  });
+
+  it("adds a diagnosis to the right finding", async () => {
+    const id = await runningRun();
+    await addFinding(db, id, { ...FINDING, id: "F-1" });
+    await addFinding(db, id, { ...FINDING, id: "F-2" });
+    const shared = { status: "unexplained" as const, costUsd: 0.1, turns: 2 };
+    await saveDiagnosis(db, id, "F-2", { ...shared, reason: "No\0 idea" });
+    const snapshot = await getRunSnapshot(db, id);
+    expect(snapshot?.findings.map((finding) => finding.diagnosis)).toEqual([
+      null,
+      { ...shared, reason: "No idea" },
+    ]);
   });
 
   it("lists each project with its latest run", async () => {

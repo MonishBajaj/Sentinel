@@ -1,5 +1,12 @@
 import { createServer, type RequestListener } from "node:http";
 import { expect, test as base, type Page } from "@playwright/test";
+import {
+  addFinding,
+  connect,
+  createProject,
+  saveDiagnosis,
+  startRun as queueRun,
+} from "@sentinel/db";
 
 /** Adds `serve`, which starts a small site to test and stops it afterwards. */
 const test = base.extend<{ serve: (handler: RequestListener) => Promise<string> }>({
@@ -88,6 +95,65 @@ test("shows what the AI explorer found and why", async ({ page, serve }) => {
   await expect(explorer).toContainText("It covered everything it set out to.");
   await expect(explorer).toContainText("I tested the counter.");
   await expect(explorer).toContainText("3 turns");
+});
+
+test("shows the likely cause and the failing test", async ({ page }) => {
+  // Saved directly, because a real diagnosis needs the sandbox and its source code.
+  const url = new URL(
+    process.env.DATABASE_URL ?? "postgres://sentinel:sentinel@127.0.0.1:5433/sentinel",
+  );
+  url.pathname = "/sentinel_e2e";
+  const db = connect(url.href);
+  const project = await createProject(db, { name: "Diagnosed", url: "http://127.0.0.1:1" });
+  const runId = await queueRun(db, project.id);
+  const finding = {
+    kind: "http-5xx" as const,
+    target: "GET /x",
+    message: "GET /x returned 500",
+    page: "/x",
+    steps: [{ type: "visit" as const, path: "/x" }],
+    instructions: ["Open /x"],
+    reproduced: 3,
+    attempts: 3,
+    status: "confirmed" as const,
+  };
+  await addFinding(db, runId, { ...finding, id: "F-1" });
+  await addFinding(db, runId, { ...finding, id: "F-2" });
+  await saveDiagnosis(db, runId, "F-1", {
+    status: "explained",
+    summary: "The size is missing for some items.",
+    explanation: "The page reads it anyway.",
+    causes: [{ file: "app/x.tsx", startLine: 4, endLine: 5, code: "const a = 1;\nconst b = 2;" }],
+    test: {
+      name: "x",
+      source: `test('x') // ${"long ".repeat(60)}`,
+      checkLines: [1],
+      failure: "Not found",
+      runs: 3,
+    },
+    costUsd: 0.1,
+    turns: 3,
+  });
+  const reason = "The budget ran out.";
+  await saveDiagnosis(db, runId, "F-2", { status: "unexplained", reason, costUsd: 0, turns: 0 });
+  await db.close();
+
+  await page.goto(`/runs/${runId}`);
+  const [explained, unexplained] = [
+    page.getByRole("article").nth(0),
+    page.getByRole("article").nth(1),
+  ];
+  await expect(explained).toContainText("The size is missing for some items.");
+  await expect(explained).toContainText("app/x.tsx:4-5");
+  await expect(explained.getByText("test('x')")).toBeHidden();
+  await explained.getByText("Test that fails because of this (3 of 3 runs)").click();
+  await expect(explained.getByText("test('x')")).toBeVisible();
+  await expect(unexplained).toContainText(reason);
+
+  // Long lines of code scroll inside their box and don't push the card under the sidebar.
+  const card = await explained.boundingBox();
+  const sidebar = await page.getByRole("heading", { name: "Progress" }).boundingBox();
+  expect(card!.x + card!.width).toBeLessThan(sidebar!.x);
 });
 
 test("cancels a run in progress", async ({ page, serve }) => {

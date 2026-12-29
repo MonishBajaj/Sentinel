@@ -7,11 +7,14 @@
     "typecheck": "tsc",
     "verify": "node scripts/verify.ts",
     "crawl": "node scripts/crawl.ts",
-    "explore": "node scripts/explore.ts"
+    "explore": "node scripts/explore.ts",
+    "diagnose": "node scripts/diagnose.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@sentinel/agent": "workspace:*",
     "@sentinel/crawler": "workspace:*",
+    "@sentinel/diagnosis": "workspace:*",
     "@sentinel/explorer": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",

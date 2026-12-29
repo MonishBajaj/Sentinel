@@ -7,6 +7,8 @@ export interface Bug {
   id: string;
   title: string;
   patch: string;
+  /** Where the root cause is, relative to the app. */
+  file: string;
   /** What the crawler should report. Missing for bugs that raise no error. */
   detect?: { kind: string; target: string };
 }
@@ -16,6 +18,8 @@ const root = path.resolve(benchmarkDir, "../..");
 export const shopDir = path.join(root, "apps/shop");
 export const workDir = path.join(root, ".bench");
 const servers: ChildProcess[] = [];
+/** Builds in pairs, because each build already uses several processor cores. */
+const BUILDS_AT_ONCE = 2;
 
 export async function readBugs(): Promise<Bug[]> {
   return JSON.parse(await readFile(path.join(benchmarkDir, "bugs.json"), "utf8"));
@@ -100,4 +104,19 @@ export async function createFixedShop(bugs: Bug[], name = "shop-fixed") {
     });
   }
   return dir;
+}
+
+/** Serves one shop per bug, with only that bug fixed. */
+export async function serveSingles(bugs: Bug[]) {
+  const waiting = [...bugs];
+  const served: { id: string; url: string }[] = [];
+  await Promise.all(
+    Array.from({ length: BUILDS_AT_ONCE }, async () => {
+      for (let bug = waiting.shift(); bug; bug = waiting.shift()) {
+        const url = await serveShop(await createFixedShop([bug], `shop-${bug.id}`));
+        served.push({ id: bug.id, url });
+      }
+    }),
+  );
+  return served;
 }

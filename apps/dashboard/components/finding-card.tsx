@@ -46,6 +46,46 @@ function Reasoning({ judgment }: { judgment: NonNullable<Finding["judgment"]> })
   );
 }
 
+function Diagnosis({ diagnosis }: { diagnosis: NonNullable<Finding["diagnosis"]> }) {
+  if (diagnosis.status === "unexplained") {
+    return (
+      <section className="mt-5 border-t border-line pt-4 text-sm">
+        <h3 className="mb-1.5 font-medium">No cause found</h3>
+        <p className="whitespace-pre-wrap text-muted">{diagnosis.reason}</p>
+      </section>
+    );
+  }
+  const { summary, explanation, causes, test } = diagnosis;
+  return (
+    <section className="mt-5 border-t border-line pt-4 text-sm">
+      <h3 className="mb-1.5 font-medium">Likely cause</h3>
+      <p className="font-medium">{summary}</p>
+      {explanation && <p className="mt-1.5 whitespace-pre-wrap">{explanation}</p>}
+      {causes.map(({ file, startLine, endLine, code }) => (
+        <figure key={`${file}:${startLine}`} className="mt-3">
+          <figcaption className="mb-1 font-mono text-xs text-muted wrap-anywhere">
+            {file}:{startLine}
+            {endLine > startLine && `-${endLine}`}
+          </figcaption>
+          <pre className="overflow-x-auto rounded bg-page p-3 text-xs">{code}</pre>
+        </figure>
+      ))}
+      <details className="mt-4">
+        <summary className="cursor-pointer text-accent">
+          Test that fails because of this ({test.runs} of {test.runs} runs)
+        </summary>
+        <pre className="mt-2 max-h-96 overflow-auto rounded bg-page p-3 text-xs">{test.source}</pre>
+        <h4 className="mt-3 mb-1 font-medium">What it says now</h4>
+        <pre className="max-h-60 overflow-auto rounded bg-page p-3 text-xs">{test.failure}</pre>
+      </details>
+      <p className="mt-3 text-muted">
+        AI wrote this. The test really fails, but the cause isn&apos;t proven until a fix makes it
+        pass.
+      </p>
+    </section>
+  );
+}
+
 export function FindingCard({ finding }: { finding: Finding }) {
   const screenshot = finding.screenshotId && `/api/evidence/${finding.screenshotId}`;
   return (
@@ -95,6 +135,7 @@ export function FindingCard({ finding }: { finding: Finding }) {
           </a>
         )}
       </div>
+      {finding.diagnosis && <Diagnosis diagnosis={finding.diagnosis} />}
     </article>
   );
 }

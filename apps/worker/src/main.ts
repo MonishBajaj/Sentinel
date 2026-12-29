@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { claimRun, connect, failStaleRuns } from "@sentinel/db";
-import { readSettings } from "@sentinel/explorer";
+import { readSettings } from "@sentinel/agent";
 import { processRun } from "./process-run.ts";
 
 const POLL_MS = 1_000;
@@ -17,8 +17,8 @@ for (const event of ["SIGINT", "SIGTERM"] as const) {
 
 console.log(
   ai
-    ? `The AI explorer is on, and can spend up to $${ai.budgetUsd.toFixed(2)} per run.`
-    : "The AI explorer is off. Set SENTINEL_AI_BUDGET to turn it on.",
+    ? `AI is on, and can spend up to $${ai.budgetUsd.toFixed(2)} per run.`
+    : "AI is off. Set SENTINEL_AI_BUDGET to turn it on.",
 );
 console.log(`Worker ${workerId} is waiting for runs.`);
 while (!shutdown.signal.aborted) {

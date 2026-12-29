@@ -15,6 +15,13 @@
       "when": 1798568069017,
       "tag": "0001_ai_explorer",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798572578717,
+      "tag": "0002_diagnosis",
+      "breakpoints": true
     }
   ]
 }

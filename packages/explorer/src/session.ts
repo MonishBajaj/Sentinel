@@ -64,6 +64,16 @@ export class Session {
     return `${extra.join("\n")}\n\n${cut}`;
   }
 
+  /** The page exactly as a Playwright text assertion sees it. */
+  async visibleText(): Promise<string> {
+    const text = await this.#page.locator("body").innerText();
+    return text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
+  }
+
+  get page(): Page {
+    return this.#page;
+  }
+
   async screenshot(file: string) {
     await this.#page.screenshot({ path: file }).catch(() => {});
   }

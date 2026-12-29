@@ -100,7 +100,7 @@ function keyOf(signal: Signal): string {
 /** Creates the directory and removes screenshots left by an earlier crawl. */
 async function prepareOutput(outDir: string) {
   await mkdir(outDir, { recursive: true });
-  const old = (await readdir(outDir)).filter((name) => /^F-\d+\.png$/.test(name));
+  const old = (await readdir(outDir)).filter((name) => /^F-\d+\.(png|spec\.ts)$/.test(name));
   await Promise.all(old.map((name) => rm(path.join(outDir, name))));
 }
 

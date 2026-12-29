@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
+    "@sentinel/agent": "workspace:*",
     "@sentinel/crawler": "workspace:*",
     "playwright": "1.63.0",
     "zod": "^4.0.0"

@@ -43,8 +43,26 @@ jobs:
       - run: pnpm --filter @sentinel/benchmark-shop exec playwright install --with-deps chromium
       - run: pnpm bench:verify
       - run: pnpm bench:crawl
-      - run: pnpm bench:explore --check
       - run: pnpm test:browser
+
+  ai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        benchmark: [explore, diagnose]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sentinel/benchmark-shop exec playwright install --with-deps chromium
+      # Follows a script instead of a model, so it needs no key.
+      - run: pnpm bench:${{ matrix.benchmark }} --check
 
   sandbox:
     runs-on: ubuntu-latest

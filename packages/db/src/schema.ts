@@ -1,4 +1,5 @@
 import type { FindingKind, Judgment, Step } from "@sentinel/crawler";
+import type { Diagnosis } from "@sentinel/diagnosis/types";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -47,11 +48,11 @@ export interface RunStats {
   durationMs: number;
 }
 
-/** How the AI explorer's part of a run went. */
+/** How the AI's part of a run went. */
 export interface AiStats {
   model: string;
   budgetUsd: number;
-  /** Estimated from token counts and list prices. */
+  /** Exploring and diagnosing together. Estimated from token counts and list prices. */
   costUsd: number;
   turns: number;
   rejected: number;
@@ -73,7 +74,7 @@ export const runs = pgTable(
     workerId: text("worker_id"),
     heartbeatAt: time("heartbeat_at"),
     stats: jsonb().$type<RunStats>(),
-    /** Empty if the AI explorer was off. */
+    /** Empty if the AI was off. */
     ai: jsonb().$type<AiStats>(),
     truncated: boolean().notNull().default(false),
     error: text(),
@@ -123,6 +124,7 @@ export const findings = pgTable(
     attempts: integer().notNull(),
     status: text().$type<"confirmed" | "flaky">().notNull(),
     judgment: jsonb().$type<Judgment>(),
+    diagnosis: jsonb().$type<Diagnosis>(),
   },
   (table) => [uniqueIndex("findings_label").on(table.runId, table.label)],
 );

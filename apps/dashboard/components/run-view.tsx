@@ -56,8 +56,8 @@ function AiSummary({ ai }: { ai: NonNullable<RunSnapshot["ai"]> }) {
         {ai.error && <p className="text-bad">{ai.error}</p>}
         {ai.summary && <p className="whitespace-pre-wrap">{ai.summary}</p>}
         <p className="text-muted">
-          {count(ai.turns, "turn")}, about ${ai.costUsd.toFixed(2)} of a ${ai.budgetUsd.toFixed(2)}{" "}
-          budget
+          {count(ai.turns, "turn")}. The run used about ${ai.costUsd.toFixed(2)} of its $
+          {ai.budgetUsd.toFixed(2)} budget.
         </p>
       </div>
     </section>
@@ -117,7 +117,7 @@ export function RunView({ initial }: { initial: RunSnapshot }) {
       )}
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <section aria-label="Problems" className="grid gap-4">
+        <section aria-label="Problems" className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {run.findings.map((finding) => (
             <FindingCard key={finding.id} finding={finding} />
           ))}

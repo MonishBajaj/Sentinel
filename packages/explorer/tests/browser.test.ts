@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { checkAccess, explore, type ExploreOptions } from "../src/explore.ts";
+import { checkAccess } from "@sentinel/agent";
+import { explore, type ExploreOptions } from "../src/explore.ts";
 import { refOf, startFakeClaude, type FakeRequest, type Turn } from "../src/testing.ts";
 
 // These follow scripts instead of a real model. They test everything around the model.

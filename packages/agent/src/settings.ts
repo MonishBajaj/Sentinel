@@ -1,11 +1,14 @@
-import { DEFAULT_MODEL } from "./explore.ts";
+export const DEFAULT_MODEL = "claude-opus-5-6";
+
+/** How much of the budget exploring may use. Diagnosis gets the rest, and what is left over. */
+export const EXPLORING_SHARE = 0.5;
 
 export interface AiSettings {
   budgetUsd: number;
   model: string;
 }
 
-/** The AI explorer costs money, so it stays off until someone sets a budget. */
+/** AI costs money, so it stays off until someone sets a budget. */
 export function readSettings(env: NodeJS.ProcessEnv = process.env): AiSettings | undefined {
   const text = env.SENTINEL_AI_BUDGET?.trim();
   if (!text) return undefined;

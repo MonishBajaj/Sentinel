@@ -11,17 +11,18 @@ import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { crawl, type Finding } from "@sentinel/crawler";
 import { launchBrowser } from "@sentinel/crawler/browser";
-import { checkAccess, explore, readSettings, replay } from "@sentinel/explorer";
+import { checkAccess, readSettings } from "@sentinel/agent";
+import { explore, replay } from "@sentinel/explorer";
 import { startFakeClaude } from "@sentinel/explorer/testing";
 import { SCRIPT } from "./explore-script.ts";
 import {
   createFixedShop,
   readBugs,
   serveShop,
+  serveSingles,
   shopDir,
   stopShops,
   workDir,
-  type Bug,
 } from "./shops.ts";
 
 const USAGE = `Usage: pnpm bench:explore --budget <usd>
@@ -33,9 +34,6 @@ Options:
   --budget <usd>   The most to spend on each of the two shops
   --check          Follow a script instead of a model. Free, but not a score`;
 
-/** Builds in pairs, because each build already uses several processor cores. */
-const BUILDS_AT_ONCE = 2;
-
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 
 /** Undefined if the steps can't be followed any more, so a person has to look. */
@@ -43,21 +41,6 @@ async function isShown(browser: Browser, url: string, finding: Finding) {
   const { evidence, absent } = finding.judgment!;
   const result = await replay(browser, new URL(url).origin, finding.steps, { evidence, absent });
   return result.completed ? result.mismatch === undefined : undefined;
-}
-
-/** Serves one shop per bug, with only that bug fixed. */
-async function serveSingles(bugs: Bug[]) {
-  const waiting = [...bugs];
-  const served: { id: string; url: string }[] = [];
-  await Promise.all(
-    Array.from({ length: BUILDS_AT_ONCE }, async () => {
-      for (let bug = waiting.shift(); bug; bug = waiting.shift()) {
-        const url = await serveShop(await createFixedShop([bug], `shop-${bug.id}`));
-        served.push({ id: bug.id, url });
-      }
-    }),
-  );
-  return served;
 }
 
 async function main() {

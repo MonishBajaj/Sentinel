@@ -7,7 +7,9 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@sentinel/agent": "workspace:*",
     "@sentinel/crawler": "workspace:*",
+    "@sentinel/diagnosis": "workspace:*",
     "@sentinel/explorer": "workspace:*",
     "@sentinel/sandbox": "workspace:*"
   },
