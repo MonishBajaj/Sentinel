@@ -2,7 +2,7 @@
 
 Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 3 of 10.** The benchmark, sandbox and crawler work. The crawler finds 4 of the 10 planted bugs with no false alarms. Diagnosis and fixes aren't built yet.
+> **Status: week 4 of 10.** The benchmark, sandbox, crawler and dashboard work. The crawler finds 4 of the 10 planted bugs with no false alarms. Diagnosis and fixes aren't built yet.
 
 ## What's here
 
@@ -11,20 +11,41 @@ Sentinel will test a web app continuously, trace each failure to its root cause,
 | `apps/shop`        | A small Next.js shop with 10 planted bugs                            |
 | `benchmarks/shop`  | The answer key: triggers, expected behaviour, specs, reference fixes |
 | `packages/sandbox` | Installs, builds and tests an app in a locked-down container         |
+| `apps/dashboard`   | Next.js dashboard to start runs and watch them live                  |
+| `apps/worker`      | Takes queued runs and does them                                      |
+| `packages/db`      | Postgres schema, migrations and the job queue                        |
 | `packages/crawler` | Explores an app in a real browser and reports what is broken         |
 
 The shop's own unit tests pass despite the bugs, as they often do in real projects.
 
 ## Run it
 
-You need Node 22.18 or later and pnpm 10.
+You need Node 22.18 or later, pnpm 10, and Docker running.
 
 ```bash
 pnpm install
-pnpm dev
+pnpm --filter @sentinel/crawler exec playwright install chromium
+pnpm sentinel
 ```
 
-The shop runs at http://localhost:3000.
+Open http://localhost:4000 and start a run of the sample shop. `pnpm sentinel` starts Postgres, the dashboard and one worker. Stop the last two with Ctrl+C, and Postgres with `docker compose stop`.
+
+To use the shop yourself, run `pnpm dev` and open http://localhost:3000.
+
+## How a run works
+
+```
+dashboard --insert--> runs table <--claim-- worker --> sandbox + browser
+    ^                                          |
+    +-- Server-Sent Events <-- Postgres <------+ progress, findings, screenshots
+```
+
+- **The `runs` table is the queue.** Workers claim rows with `for update skip locked`, so two workers never take the same run. A separate queue could disagree with the table about a run's state.
+- **One active run per project**, enforced by a unique index, so a double click can't start two.
+- **Workers send a heartbeat.** If a worker crashes, its run is marked failed within about 30 seconds once another worker is running.
+- **Live updates use Server-Sent Events**, because data only flows one way. The server checks the database twice a second and sends a snapshot when something changed.
+
+The dashboard has no login, so it only listens on your own computer. Don't expose it to a network.
 
 ## Check the benchmark
 
@@ -106,7 +127,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 - [x] Week 1: sample shop, answer key, CI
 - [x] Week 2: sandbox runner
 - [x] Week 3: crawler and detectors
-- [ ] Week 4: dashboard and job queue
+- [x] Week 4: dashboard and job queue
 - [ ] Week 5: AI explorer
 - [ ] Week 6: diagnosis and reproduction tests
 - [ ] Week 7: fix and verify loop
