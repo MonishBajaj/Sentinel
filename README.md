@@ -1,8 +1,8 @@
 # Sentinel
 
-Sentinel will test a web app continuously, trace each failure to its root cause, and propose a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
+Sentinel tests a web app, traces each failure to its root cause, and proposes a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 6 of 10.** The benchmark, sandbox, crawler, dashboard, AI explorer and diagnosis work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6. The explorer and the diagnosis haven't been scored with a real model yet. Fixes aren't built yet.
+> **Status: week 7 of 10.** The benchmark, sandbox, crawler, dashboard, AI explorer, diagnosis and fixes work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6. The explorer, the diagnosis and the fixes haven't been scored with a real model yet. Pull requests aren't built yet.
 
 ## What's here
 
@@ -16,7 +16,8 @@ Sentinel will test a web app continuously, trace each failure to its root cause,
 | `packages/db`        | Postgres schema, migrations and the job queue                        |
 | `packages/crawler`   | Explores an app in a real browser and reports what is broken         |
 | `packages/diagnosis` | Finds the cause in the source and writes a failing test              |
-| `packages/agent`     | The AI loop, budget and tool checks that both share                  |
+| `packages/fixer`     | Lets Claude propose a fix, and proves it on a copy of the app        |
+| `packages/agent`     | The AI loop, budget and tool checks that they all share              |
 | `packages/explorer`  | Lets Claude look for wrong behaviour that raises no error            |
 | `apps/cli`           | The `pnpm crawl` command                                             |
 
@@ -145,7 +146,7 @@ This explores the shop with and without its bugs, so it can cost up to twice the
 
 ## Diagnose problems
 
-With an AI budget, `pnpm crawl <app>` and dashboard runs of a folder go on to explain each confirmed problem. Claude reads the app's source code and hands in two things: the lines that cause the problem, and a test that fails because of it. The command line saves the tests as `sentinel-report/F-1.spec.ts` and so on. Exploring gets up to half of the budget, and diagnosis gets the rest.
+With an AI budget, `pnpm crawl <app>` and dashboard runs of a folder go on to explain each confirmed problem. Claude reads the app's source code and hands in two things: the lines that cause the problem, and a test that fails because of it. The command line saves the tests as `sentinel-report/F-1.spec.ts` and so on. Exploring gets up to 40% of the budget, diagnosis up to half of what's left, and fixing the rest.
 
 As with exploring, code checks what the model says:
 
@@ -154,7 +155,7 @@ As with exploring, code checks what the model says:
 - **Causes are quoted, not described.** The quoted lines must be in the file exactly once, and Sentinel works out the line numbers.
 - **It only sees the app's folder.** `.env` files, `.npmrc`, links and everything outside the folder are left out. The code it reads is sent to the Claude API, so keep secrets out of source files.
 
-A failing test shows that the problem is real, not that the cause is right. That's only proven when a fix makes the test pass, which is the next step on the roadmap.
+A failing test shows that the problem is real, not that the cause is right. For that, a fix has to make the test pass.
 
 ### Score it
 
@@ -163,6 +164,38 @@ pnpm bench:diagnose --budget 0.5
 ```
 
 The budget is per bug, so this can cost up to 10 times as much. For each of the 10 bugs it checks that the first file named is the one the reference fix changes, and that the test passes once only that bug is fixed. `--check` does the same with a script in place of the model, free of charge and in CI. As before, that isn't a score.
+
+## Fix problems
+
+After a diagnosis, Claude reads the code again and proposes a fix. Sentinel tries it on a copy of the app and only shows it if it passes every check. The dashboard shows the change with its evidence, and the command line saves it as `sentinel-report/F-1.patch`. Your own files are never changed.
+
+Every attempt is built in a new sandbox and has to get through these checks:
+
+1. **The app builds and starts.**
+2. **The failing test passes** in three out of three runs. Just before, it has to fail in three out of three runs on an unchanged copy that was started in the same way. So a test can't pass only because the copy is new.
+3. **The app's own tests still pass.** Tests that already failed may still fail.
+4. **A full crawl finds nothing new,** and doesn't find the same error in another way.
+
+If an attempt fails, Claude gets the reason and can try again, up to four times. After that you see the reason, and never the fix that failed.
+
+Claude can only edit source files that exist. Tests, settings, dependencies and files that start with a dot are off limits, because a fix that changes what it's judged by proves nothing.
+
+What the checks can't see:
+
+- **Whether it's the change you want.** A fix can pass and still be clumsy, or solve only the tested case. Review it like any other change.
+- **Wrong behaviour without an error, somewhere else.** The crawl only notices errors, so this depends on the app's own tests.
+- **Fixes together.** Each fix is checked alone, against the original code.
+- **An old problem that a fix uncovers** counts as new, so a good fix can be turned down.
+
+### Score it
+
+```bash
+pnpm bench:fix --budget 0.5
+```
+
+This needs Docker and takes 10 minutes or more. The budget is per bug, so it can cost up to 10 times as much. Add `--bugs SHOP-003,SHOP-005` for a smaller trial. The diagnoses come from a script and are right, so this only measures fixing.
+
+Each fix that passes is judged again with the answer key, which the model never sees: the bug's own spec has to pass, and so do the control specs. The result counts good fixes, and bad fixes that got through. `--check` follows a script, free of charge and in CI, and isn't a score.
 
 ## Planted bugs
 
@@ -189,7 +222,7 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 - [x] Week 4: dashboard and job queue
 - [x] Week 5: AI explorer
 - [x] Week 6: diagnosis and reproduction tests
-- [ ] Week 7: fix and verify loop
+- [x] Week 7: fix and verify loop
 - [ ] Week 8: GitHub App and pull requests
 - [ ] Week 9: 30 bugs and measured results
 - [ ] Week 10: public demo

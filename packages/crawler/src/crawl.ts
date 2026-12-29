@@ -100,7 +100,7 @@ function keyOf(signal: Signal): string {
 /** Creates the directory and removes screenshots left by an earlier crawl. */
 async function prepareOutput(outDir: string) {
   await mkdir(outDir, { recursive: true });
-  const old = (await readdir(outDir)).filter((name) => /^F-\d+\.(png|spec\.ts)$/.test(name));
+  const old = (await readdir(outDir)).filter((name) => /^F-\d+\.(png|spec\.ts|patch)$/.test(name));
   await Promise.all(old.map((name) => rm(path.join(outDir, name))));
 }
 
@@ -266,6 +266,17 @@ export async function crawl(options: CrawlOptions): Promise<CrawlResult> {
     throw error;
   } finally {
     signal?.removeEventListener("abort", stop);
+    await browser.close();
+  }
+}
+
+/** Repeats a finding's steps on another copy of the site, to see whether it happens there too. */
+export async function happensOn(url: string, finding: Finding): Promise<boolean> {
+  const browser = await launchBrowser();
+  try {
+    const { signals } = await observe(browser, new URL(url).origin, finding.steps);
+    return signals.some((signal) => keyOf(signal) === keyOf(finding));
+  } finally {
     await browser.close();
   }
 }

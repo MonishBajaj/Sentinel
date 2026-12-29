@@ -14,7 +14,7 @@ export interface Bug {
 }
 
 export const benchmarkDir = path.resolve(import.meta.dirname, "..");
-const root = path.resolve(benchmarkDir, "../..");
+export const root = path.resolve(benchmarkDir, "../..");
 export const shopDir = path.join(root, "apps/shop");
 export const workDir = path.join(root, ".bench");
 const servers: ChildProcess[] = [];
@@ -119,4 +119,46 @@ export async function serveSingles(bugs: Bug[]) {
     }),
   );
   return served;
+}
+
+interface Suite {
+  suites?: Suite[];
+  specs?: {
+    title: string;
+    tests: { results: { status: string; errors: { message?: string }[] }[] }[];
+  }[];
+}
+
+interface Outcome {
+  passed: boolean;
+  message: string;
+}
+
+function collect(suite: Suite, outcomes = new Map<string, Outcome>()) {
+  for (const spec of suite.specs ?? []) {
+    const result = spec.tests[0]?.results.at(-1);
+    outcomes.set(spec.title, {
+      passed: result?.status === "passed",
+      message: result?.errors.map((error) => error.message ?? "").join("\n") ?? "",
+    });
+  }
+  for (const child of suite.suites ?? []) collect(child, outcomes);
+  return outcomes;
+}
+
+/** Runs the answer key's specs against a running shop. `only` is a pattern for their titles. */
+export async function runSpecs(url: string, outputName: string, only?: string) {
+  const args = [
+    bin(benchmarkDir, "@playwright/test/cli.js"),
+    "test",
+    "--reporter=json",
+    `--output=${path.join(workDir, outputName)}`,
+    ...(only ? [`--grep=${only}`] : []),
+  ];
+  const result = await run(process.execPath, args, benchmarkDir, { SHOP_URL: url });
+  try {
+    return collect(JSON.parse(result.stdout));
+  } catch {
+    throw new Error(`Playwright did not return a report\n${result.output}`);
+  }
 }

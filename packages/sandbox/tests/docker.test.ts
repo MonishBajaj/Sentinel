@@ -163,6 +163,26 @@ describe.concurrent("sandbox", () => {
     await expect(fetch(app.url)).rejects.toThrow();
   });
 
+  it("serves an app with replaced files, even if its tests fail", async () => {
+    const repo = await createRepo({
+      "package.json": manifest({ start: "node server.js", test: "node -e 'process.exit(1)'" }),
+      "server.js": `
+        const text = require("./text.js");
+        require("node:http").createServer((_, response) => response.end(text))
+          .listen(process.env.PORT);
+      `,
+      "text.js": "module.exports = 'old';",
+    });
+    const files = { "text.js": "module.exports = 'new';" };
+    const app = await serveApp({ repoDir: repo, appPath: ".", caFile, files, test: true });
+    try {
+      expect(await (await fetch(app.url)).text()).toBe("new");
+      expect(app.steps.at(-1)).toMatchObject({ name: "test", status: "failed" });
+    } finally {
+      await app.close();
+    }
+  });
+
   it("explains why an app didn't start", async () => {
     const repo = await createRepo({
       "package.json": manifest({ start: "node -e 'throw Error(`no database`)'" }),

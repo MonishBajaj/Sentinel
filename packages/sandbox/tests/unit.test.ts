@@ -1,9 +1,9 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { createFrameReader, encodeFrame } from "../src/frames.ts";
-import { createSnapshot, inspectApp } from "../src/snapshot.ts";
+import { createSnapshot, inspectApp, replaceFiles } from "../src/snapshot.ts";
 import { parseVitestReport } from "../src/vitest-report.ts";
 import { createRepo, manifest } from "./fixture.ts";
 
@@ -19,6 +19,20 @@ async function snapshotFiles(repo: string, appPath: string) {
 }
 
 describe("snapshot", () => {
+  it("replaces files, but only real ones inside the app", async () => {
+    const repo = await createRepo({ "secret.txt": "x", "web/a.ts": "old", "web/lib/b.ts": "old" });
+    const app = path.join(repo, "web");
+    await symlink("../secret.txt", path.join(app, "link.txt"));
+    await symlink("..", path.join(app, "up"));
+    await replaceFiles(app, { "a.ts": "new", "lib/b.ts": "new" });
+    expect(await readFile(path.join(app, "a.ts"), "utf8")).toBe("new");
+    expect(await readFile(path.join(app, "lib/b.ts"), "utf8")).toBe("new");
+    for (const name of ["../secret.txt", "link.txt", "up/secret.txt", "missing.ts", "."]) {
+      await expect(replaceFiles(app, { [name]: "new" })).rejects.toThrow("isn't a file");
+    }
+    expect(await readFile(path.join(repo, "secret.txt"), "utf8")).toBe("x");
+  });
+
   it("copies the app and root config, but no siblings, secrets or build output", async () => {
     const repo = await createRepo({
       "package.json": "{}",

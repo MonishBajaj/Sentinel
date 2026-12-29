@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { docker, mustDocker } from "./docker.ts";
-import { createSnapshot, inspectApp, type AppInfo } from "./snapshot.ts";
+import { createSnapshot, inspectApp, replaceFiles, type AppInfo } from "./snapshot.ts";
 import { openTunnel, type Tunnel } from "./tunnel.ts";
 import { parseVitestReport } from "./vitest-report.ts";
 import type {
@@ -13,6 +13,7 @@ import type {
   SandboxOptions,
   SandboxResult,
   ServedApp,
+  ServeOptions,
   StepName,
   StepResult,
   StepStatus,
@@ -26,6 +27,17 @@ export const DEFAULT_LIMITS: SandboxLimits = {
 };
 
 export const CONTAINER_LABEL = "sentinel.sandbox";
+
+/** The app itself is at fault, and not the sandbox. */
+export class AppError extends Error {
+  /** Missing if it built but didn't start. */
+  readonly step?: StepName;
+
+  constructor(message: string, step?: StepName) {
+    super(message);
+    this.step = step;
+  }
+}
 
 const packageDir = path.resolve(import.meta.dirname, "..");
 const REPO = "/workspace/repo";
@@ -206,6 +218,7 @@ async function openSession(options: SandboxOptions): Promise<Session> {
   const snapshot = await mkdtemp(path.join(tmpdir(), "sentinel-"));
   try {
     await createSnapshot(repoDir, app.appPath, snapshot);
+    if (options.files) await replaceFiles(path.join(snapshot, app.appPath), options.files);
     const image = await ensureImage(caFile, signal);
     await startContainer(name, image, limits);
     await copyIn(name, snapshot, REPO, signal);
@@ -247,6 +260,16 @@ async function openSession(options: SandboxOptions): Promise<Session> {
   }
 }
 
+/** Runs the app's own tests, if it has any and still can. */
+async function runTests(session: Session) {
+  const { app } = session;
+  const vitest = ["pnpm", "exec", "vitest", "run", "--reporter=json", `--outputFile=${REPORT}`];
+  if (session.stopped) session.skip("test", session.stopped);
+  else if (app.usesVitest) await session.run("test", vitest);
+  else if (app.hasTest) await session.run("test", ["pnpm", "run", "test"]);
+  else session.skip("test", "The app has no tests.");
+}
+
 /**
  * Installs, builds and tests an app inside a locked-down container.
  * A failing app is a normal result. This throws only when the sandbox itself fails.
@@ -256,11 +279,7 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
   const session = await openSession(options);
   const { app, limits, steps } = session;
   try {
-    const vitest = ["pnpm", "exec", "vitest", "run", "--reporter=json", `--outputFile=${REPORT}`];
-    if (session.stopped) session.skip("test", session.stopped);
-    else if (app.usesVitest) await session.run("test", vitest);
-    else if (app.hasTest) await session.run("test", ["pnpm", "run", "test"]);
-    else session.skip("test", "The app has no tests.");
+    await runTests(session);
   } finally {
     await session.close();
   }
@@ -278,8 +297,9 @@ export async function runSandbox(options: SandboxOptions): Promise<SandboxResult
 /**
  * Installs, builds and starts an app inside a locked-down container, and returns a
  * local URL for it. The container stays offline. The caller must call `close`.
+ * Throws an `AppError` if the app is why it can't be served.
  */
-export async function serveApp(options: SandboxOptions): Promise<ServedApp> {
+export async function serveApp(options: ServeOptions): Promise<ServedApp> {
   const { signal } = options;
   const session = await openSession(options);
   const { app, name, limits, steps } = session;
@@ -294,8 +314,15 @@ export async function serveApp(options: SandboxOptions): Promise<ServedApp> {
 
   try {
     const broken = steps.find((step) => step.status !== "passed" && step.status !== "skipped");
-    if (broken) throw new Error(`The ${broken.name} step ${broken.status}:\n${broken.output}`);
-    if (!app.hasStart) throw new Error("The app has no start script.");
+    if (broken) {
+      throw new AppError(
+        `The ${broken.name} step ${broken.status}:\n${broken.output}`,
+        broken.name,
+      );
+    }
+    if (!app.hasStart) throw new AppError("The app has no start script.");
+    if (options.test) await runTests(session);
+    if (session.stopped) throw new AppError(session.stopped, "test");
 
     const start = `exec pnpm run start > ${SERVER_LOG} 2>&1`;
     const workdir = path.posix.join(REPO, app.appPath);
@@ -310,7 +337,7 @@ export async function serveApp(options: SandboxOptions): Promise<ServedApp> {
     while (!(await responds(tunnel.url))) {
       signal?.throwIfAborted();
       if (performance.now() > deadline) {
-        throw new Error(`The app didn't start listening on port ${PORT}:\n${await logs()}`);
+        throw new AppError(`The app didn't start listening on port ${PORT}:\n${await logs()}`);
       }
       await new Promise((resolve) => setTimeout(resolve, 200));
     }

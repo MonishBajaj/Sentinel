@@ -10,6 +10,7 @@
   --accent-ink: #ffffff;
   --bad: #ad2f1f;
   --bad-soft: #fbe9e6;
+  --good-soft: #e3f3e6;
   --warn: #83560a;
   --warn-soft: #fbf0d9;
 }
@@ -26,6 +27,7 @@
     --accent-ink: #0d1a24;
     --bad: #f3907f;
     --bad-soft: #3a201c;
+    --good-soft: #1b3222;
     --warn: #e6b862;
     --warn-soft: #362a13;
   }
@@ -41,6 +43,7 @@
   --color-accent-ink: var(--accent-ink);
   --color-bad: var(--bad);
   --color-bad-soft: var(--bad-soft);
+  --color-good-soft: var(--good-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
 }

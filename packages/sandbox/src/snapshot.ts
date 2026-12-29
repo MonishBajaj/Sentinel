@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises";
+import { cp, lstat, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const EXCLUDED = new Set([
@@ -79,5 +79,19 @@ export async function createSnapshot(repoDir: string, appPath: string, target: s
     const destination = path.join(target, appPath);
     await mkdir(path.dirname(destination), { recursive: true });
     await cp(path.join(repo, appPath), destination, { ...options, filter });
+  }
+}
+
+/** Replaces files in a snapshot. Refuses paths that lead out of the app, also through links. */
+export async function replaceFiles(appDir: string, files: Record<string, string>) {
+  const root = await realpath(appDir);
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.resolve(root, name);
+    const inside = file.startsWith(root + path.sep);
+    // A path without links is its own real path.
+    if (!inside || (await realpath(file).catch(() => undefined)) !== file) {
+      throw new Error(`${name} isn't a file in the app.`);
+    }
+    await writeFile(file, content);
   }
 }

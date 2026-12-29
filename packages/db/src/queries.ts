@@ -1,5 +1,6 @@
 import type { Finding } from "@sentinel/crawler";
 import type { Diagnosis } from "@sentinel/diagnosis/types";
+import type { Fix } from "@sentinel/fixer/types";
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { Database } from "./client.ts";
 import {
@@ -168,6 +169,7 @@ export async function getRunSnapshot(db: Database, id: string) {
         status: finding.status,
         judgment: finding.judgment,
         diagnosis: finding.diagnosis,
+        fix: finding.fix,
         screenshotId: files.find((file) => file.findingId === finding.id)?.id ?? null,
       })),
     serverLogId: files.find((file) => file.kind === "server-log")?.id ?? null,
@@ -294,6 +296,13 @@ export async function saveDiagnosis(
   await db
     .update(findings)
     .set({ diagnosis: clean(diagnosis) })
+    .where(and(eq(findings.runId, runId), eq(findings.label, label)));
+}
+
+export async function saveFix(db: Database, runId: string, label: string, fix: Fix) {
+  await db
+    .update(findings)
+    .set({ fix: clean(fix) })
     .where(and(eq(findings.runId, runId), eq(findings.label, label)));
 }
 

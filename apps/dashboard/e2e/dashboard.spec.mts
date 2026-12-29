@@ -5,6 +5,7 @@ import {
   connect,
   createProject,
   saveDiagnosis,
+  saveFix,
   startRun as queueRun,
 } from "@sentinel/db";
 
@@ -97,7 +98,7 @@ test("shows what the AI explorer found and why", async ({ page, serve }) => {
   await expect(explorer).toContainText("3 turns");
 });
 
-test("shows the likely cause and the failing test", async ({ page }) => {
+test("shows the likely cause, the failing test and the fix", async ({ page }) => {
   // Saved directly, because a real diagnosis needs the sandbox and its source code.
   const url = new URL(
     process.env.DATABASE_URL ?? "postgres://sentinel:sentinel@127.0.0.1:5433/sentinel",
@@ -136,6 +137,16 @@ test("shows the likely cause and the failing test", async ({ page }) => {
   });
   const reason = "The budget ran out.";
   await saveDiagnosis(db, runId, "F-2", { status: "unexplained", reason, costUsd: 0, turns: 0 });
+  const shared = { costUsd: 0.1, turns: 3, attempts: 1 };
+  await saveFix(db, runId, "F-1", {
+    ...shared,
+    status: "verified",
+    summary: "Leave out a missing size",
+    explanation: "",
+    patch: `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old line\n+new line ${"long ".repeat(60)}\n`,
+    files: ["x"],
+    proof: { runs: 3, tests: { passed: 12, total: 12 }, crawl: { pages: 18, actions: 47 } },
+  });
   await db.close();
 
   await page.goto(`/runs/${runId}`);
@@ -149,6 +160,12 @@ test("shows the likely cause and the failing test", async ({ page }) => {
   await explained.getByText("Test that fails because of this (3 of 3 runs)").click();
   await expect(explained.getByText("test('x')")).toBeVisible();
   await expect(unexplained).toContainText(reason);
+
+  await expect(explained).toContainText("Leave out a missing size");
+  await expect(explained.getByText("+new line")).toBeVisible();
+  await expect(explained).toContainText("12 of 12 of the app's own tests pass.");
+  await expect(explained).toContainText("18 pages and 47 actions");
+  await expect(unexplained).not.toContainText("fix");
 
   // Long lines of code scroll inside their box and don't push the card under the sidebar.
   const card = await explained.boundingBox();

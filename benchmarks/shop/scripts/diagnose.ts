@@ -11,12 +11,12 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { checkAccess, readSettings } from "@sentinel/agent";
-import { crawl, type Finding } from "@sentinel/crawler";
+import type { Finding } from "@sentinel/crawler";
 import { diagnose, runSpec, Source, type Diagnosis } from "@sentinel/diagnosis";
-import { explore } from "@sentinel/explorer";
 import { startFakeClaude } from "@sentinel/explorer/testing";
 import { firstMessage, scriptFor } from "./diagnose-script.ts";
-import { CLAIMS, REAL_CLAIMS } from "./explore-script.ts";
+import { REAL_CLAIMS } from "./explore-script.ts";
+import { reproduceBugs } from "./findings.ts";
 import {
   readBugs,
   serveShop,
@@ -48,21 +48,6 @@ interface Score {
   passesWhenFixed?: boolean;
 }
 
-/** Pairs every bug with the finding that reports it. */
-function pair(bugs: Bug[], findings: Finding[]): Map<string, Finding> {
-  const pairs = new Map<string, Finding>();
-  for (const { id, detect } of bugs) {
-    const finding = findings.find(({ kind, target, message }) =>
-      detect
-        ? kind === detect.kind && target.includes(detect.target)
-        : message === CLAIMS[id].title,
-    );
-    if (!finding) throw new Error(`Nothing reported ${id}, so it can't be diagnosed.`);
-    pairs.set(id, finding);
-  }
-  return pairs;
-}
-
 async function main() {
   const { values } = parseArgs({
     options: { budget: { type: "string" }, check: { type: "boolean" } },
@@ -87,9 +72,7 @@ async function main() {
     await checkAccess(settings.model, client);
     console.log("Building the shop and reproducing its bugs...");
     const url = await serveShop(shopDir);
-    const { findings, paths } = await crawl({ url });
-    const explored = await explore({ url, budgetUsd: 5, client: scripted, paths, known: findings });
-    pairs = pair(bugs, [...findings, ...explored.findings]);
+    pairs = await reproduceBugs(bugs, url, scripted);
 
     console.log("Diagnosing each bug, and building a shop with only that bug fixed...");
     const source = await Source.load(shopDir);

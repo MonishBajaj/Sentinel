@@ -4,61 +4,16 @@
  *   2. in a copy with all reference patches applied, every bug spec passes
  *   3. control specs pass in both
  */
-import path from "node:path";
 import {
-  benchmarkDir,
   bin,
   createFixedShop,
   mustRun,
   readBugs,
-  run,
+  runSpecs,
   serveShop,
   shopDir,
   stopShops,
-  workDir,
 } from "./shops.ts";
-
-interface Suite {
-  suites?: Suite[];
-  specs?: {
-    title: string;
-    tests: { results: { status: string; errors: { message?: string }[] }[] }[];
-  }[];
-}
-
-interface Outcome {
-  passed: boolean;
-  message: string;
-}
-
-function collect(suite: Suite, outcomes = new Map<string, Outcome>()) {
-  for (const spec of suite.specs ?? []) {
-    const result = spec.tests[0]?.results.at(-1);
-    outcomes.set(spec.title, {
-      passed: result?.status === "passed",
-      message: result?.errors.map((error) => error.message ?? "").join("\n") ?? "",
-    });
-  }
-  for (const child of suite.suites ?? []) collect(child, outcomes);
-  return outcomes;
-}
-
-/** Builds the shop in `dir`, serves it and runs every spec against it. */
-async function testShop(dir: string, outputName: string) {
-  const url = await serveShop(dir);
-  const args = [
-    bin(benchmarkDir, "@playwright/test/cli.js"),
-    "test",
-    "--reporter=json",
-    `--output=${path.join(workDir, outputName)}`,
-  ];
-  const result = await run(process.execPath, args, benchmarkDir, { SHOP_URL: url });
-  try {
-    return collect(JSON.parse(result.stdout));
-  } catch {
-    throw new Error(`Playwright did not return a report\n${result.output}`);
-  }
-}
 
 async function main() {
   const bugs = await readBugs();
@@ -66,8 +21,8 @@ async function main() {
 
   console.log("Building and testing the shop with and without its bugs...\n");
   const [buggy, fixed] = await Promise.all([
-    testShop(shopDir, "results-buggy"),
-    testShop(fixedDir, "results-fixed"),
+    serveShop(shopDir).then((url) => runSpecs(url, "results-buggy")),
+    serveShop(fixedDir).then((url) => runSpecs(url, "results-fixed")),
     mustRun(process.execPath, [bin(fixedDir, "vitest/vitest.mjs"), "run"], fixedDir),
   ]);
 

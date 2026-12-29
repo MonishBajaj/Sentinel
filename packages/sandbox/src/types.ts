@@ -43,6 +43,13 @@ export interface SandboxOptions {
   caFile?: string;
   signal?: AbortSignal;
   onStep?: (step: StepResult) => void;
+  /** New contents for files the app already has, by path within the app. The repo isn't touched. */
+  files?: Record<string, string>;
+}
+
+export interface ServeOptions extends SandboxOptions {
+  /** Also run the app's tests, before it starts. Failing tests don't stop it. */
+  test?: boolean;
 }
 
 export interface SandboxResult {

@@ -64,6 +64,28 @@ jobs:
       # Follows a script instead of a model, so it needs no key.
       - run: pnpm bench:${{ matrix.benchmark }} --check
 
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Split up, because every fix is built and crawled in a sandbox of its own.
+        bugs:
+          - SHOP-001,SHOP-002,SHOP-003
+          - SHOP-004,SHOP-005,SHOP-006,SHOP-007
+          - SHOP-008,SHOP-009,SHOP-010
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sentinel/benchmark-shop exec playwright install --with-deps chromium
+      - run: pnpm bench:fix --check --bugs ${{ matrix.bugs }}
+
   sandbox:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -75,6 +97,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @sentinel/crawler exec playwright install --with-deps chromium
       - run: pnpm test:sandbox
       - run: pnpm sandbox apps/shop
 

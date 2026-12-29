@@ -2,11 +2,12 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { checkAccess, EXPLORING_SHARE, readSettings } from "@sentinel/agent";
+import { checkAccess, DIAGNOSIS_SHARE, EXPLORING_SHARE, readSettings } from "@sentinel/agent";
 import { crawl, type Finding } from "@sentinel/crawler";
 import { isLocalUrl } from "@sentinel/crawler/local-url";
 import { diagnoseAll, type Diagnosis } from "@sentinel/diagnosis";
 import { explore, type ExploreResult } from "@sentinel/explorer";
+import { fixAll, type Fix } from "@sentinel/fixer";
 import { serveApp, type ServedApp } from "@sentinel/sandbox";
 
 const USAGE = `Usage: pnpm crawl <app> [options]
@@ -19,11 +20,12 @@ With --url, it crawls an app that is already running on this computer.
 The crawler clicks every button and submits every form it finds.
 
 With --ai-budget, Claude then looks for behaviour that is wrong but raises no error. With
-<app>, it also looks for the cause of each problem in the source code, and writes a test that
-fails because of it. Page text and source code are sent to the Claude API.
+<app>, it also looks for the cause of each problem in the source code, writes a test that fails
+because of it, and tries to fix it on a copy of the app. Your own files are never changed. Page
+text and source code are sent to the Claude API.
 
 Options:
-  --out <dir>         Where to write the report, screenshots and tests (default sentinel-report)
+  --out <dir>         Where to write the report, tests and fixes (default sentinel-report)
   --ai-budget <usd>   Turn on the AI, and spend at most about this much
 
 Exit codes: 0 nothing found, 1 problems found, 2 the crawl couldn't run.`;
@@ -57,6 +59,21 @@ function printDiagnosis(diagnosis: Diagnosis, testFile: string) {
   console.log(`  Likely cause: ${diagnosis.summary}`);
   for (const { file, startLine } of diagnosis.causes) console.log(`    ${file}:${startLine}`);
   console.log(`  Failing test: ${testFile}`);
+}
+
+function printFix(fix: Fix, patchFile: string) {
+  if (fix.status === "none") {
+    console.log(`  No fix: ${fix.reason}`);
+    return;
+  }
+  const { runs, tests, crawl: crawled } = fix.proof;
+  console.log(`  Proposed fix: ${fix.summary}`);
+  console.log(
+    `    The test failed ${runs} of ${runs} times without it, and passed ${runs} of ${runs} times with it.`,
+  );
+  if (tests) console.log(`    ${tests.passed} of ${tests.total} of the app's own tests pass.`);
+  console.log(`    A crawl of ${crawled.pages} pages found no new problems.`);
+  console.log(`  Patch: ${patchFile}`);
 }
 
 function printExploration({ stats, summary }: ExploreResult) {
@@ -100,12 +117,13 @@ async function main() {
 
   try {
     const appDir = values.url ? undefined : path.resolve(positionals[0]);
-    if (appDir) {
-      const repoDir = findRepo(appDir);
+    const repoDir = appDir && findRepo(appDir);
+    const appPath = appDir && repoDir ? path.relative(repoDir, appDir) || "." : ".";
+    if (repoDir) {
       console.log("Building the app in the sandbox...");
       served = await serveApp({
         repoDir,
-        appPath: path.relative(repoDir, appDir) || ".",
+        appPath,
         caFile: process.env.SENTINEL_CA_FILE,
         signal: controller.signal,
       });
@@ -138,14 +156,35 @@ async function main() {
             findings,
             serverLog,
             model: ai.model,
-            budgetUsd: ai.budgetUsd - explored.stats.costUsd,
+            budgetUsd: (ai.budgetUsd - explored.stats.costUsd) * DIAGNOSIS_SHARE,
             signal,
             onProgress,
           })
         : new Map<string, Diagnosis>();
+    let spent = explored?.stats.costUsd ?? 0;
+    for (const diagnosis of diagnoses.values()) spent += diagnosis.costUsd;
+    const fixes =
+      ai && repoDir
+        ? await fixAll({
+            repoDir,
+            appPath,
+            caFile: process.env.SENTINEL_CA_FILE,
+            findings,
+            diagnoses,
+            model: ai.model,
+            budgetUsd: ai.budgetUsd - spent,
+            signal,
+            onProgress,
+          })
+        : new Map<string, Fix>();
+    for (const fix of fixes.values()) spent += fix.costUsd;
     const report = {
       ...result,
-      findings: findings.map((item) => ({ ...item, diagnosis: diagnoses.get(item.id) })),
+      findings: findings.map((item) => ({
+        ...item,
+        diagnosis: diagnoses.get(item.id),
+        fix: fixes.get(item.id),
+      })),
       ai: explored && { ...explored.stats, summary: explored.summary, log: explored.log },
       serverLog,
     };
@@ -162,13 +201,20 @@ async function main() {
         await writeFile(path.join(outDir, testFile), diagnosis.test.source);
       }
       printDiagnosis(diagnosis, path.join(shownDir, testFile));
+      const fix = fixes.get(finding.id);
+      if (!fix) continue;
+      const patchFile = `${finding.id}.patch`;
+      if (fix.status === "verified") await writeFile(path.join(outDir, patchFile), fix.patch);
+      printFix(fix, path.join(shownDir, patchFile));
     }
     if (explored) printExploration(explored);
-    if (explored && diagnoses.size > 0) {
-      const costs = [...diagnoses.values()].map((diagnosis) => diagnosis.costUsd);
-      const total = costs.reduce((sum, cost) => sum + cost, explored.stats.costUsd);
-      console.log(`Diagnosis and exploring together cost about $${total.toFixed(2)}`);
+    if ([...fixes.values()].some(({ status }) => status === "verified")) {
+      console.log(
+        "\nReview a patch before you use it: git apply <patch>, in the root of the repo.",
+      );
+      console.log("Each one was checked alone, so two of them may not fit together.");
     }
+    if (diagnoses.size > 0) console.log(`The AI cost about $${spent.toFixed(2)} in total.`);
     const { pages, actions, durationMs } = result.stats;
     const seconds = (durationMs / 1000).toFixed(1);
     console.log(`\n${findings.length} problems on ${pages} pages, ${actions} actions, ${seconds}s`);

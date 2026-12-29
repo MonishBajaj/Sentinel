@@ -17,6 +17,7 @@ import {
   heartbeat,
   listProjects,
   saveDiagnosis,
+  saveFix,
   startRun,
 } from "../src/queries.ts";
 
@@ -160,6 +161,16 @@ describe("results", () => {
       null,
       { ...shared, reason: "No idea" },
     ]);
+  });
+
+  it("adds a fix to the right finding", async () => {
+    const id = await runningRun();
+    await addFinding(db, id, { ...FINDING, id: "F-1" });
+    await addFinding(db, id, { ...FINDING, id: "F-2" });
+    const fix = { status: "none" as const, reason: "No", costUsd: 0.1, turns: 2, attempts: 1 };
+    await saveFix(db, id, "F-1", fix);
+    const snapshot = await getRunSnapshot(db, id);
+    expect(snapshot?.findings.map((finding) => finding.fix)).toEqual([fix, null]);
   });
 
   it("lists each project with its latest run", async () => {

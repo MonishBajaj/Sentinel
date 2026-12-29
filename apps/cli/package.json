@@ -11,6 +11,7 @@
     "@sentinel/crawler": "workspace:*",
     "@sentinel/diagnosis": "workspace:*",
     "@sentinel/explorer": "workspace:*",
+    "@sentinel/fixer": "workspace:*",
     "@sentinel/sandbox": "workspace:*"
   },
   "devDependencies": {

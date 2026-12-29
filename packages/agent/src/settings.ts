@@ -1,7 +1,9 @@
 export const DEFAULT_MODEL = "claude-opus-5-6";
 
-/** How much of the budget exploring may use. Diagnosis gets the rest, and what is left over. */
-export const EXPLORING_SHARE = 0.5;
+/** How much of the budget exploring may use. */
+export const EXPLORING_SHARE = 0.4;
+/** How much of what exploring left over diagnosis may use. Fixing gets the rest. */
+export const DIAGNOSIS_SHARE = 0.5;
 
 export interface AiSettings {
   budgetUsd: number;

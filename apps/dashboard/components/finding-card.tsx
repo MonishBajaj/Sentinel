@@ -1,4 +1,5 @@
 import type { RunSnapshot } from "@sentinel/db";
+import { count } from "@/lib/format";
 import { Status } from "./status";
 
 type Finding = RunSnapshot["findings"][number];
@@ -46,7 +47,73 @@ function Reasoning({ judgment }: { judgment: NonNullable<Finding["judgment"]> })
   );
 }
 
-function Diagnosis({ diagnosis }: { diagnosis: NonNullable<Finding["diagnosis"]> }) {
+function lineStyle(line: string): string {
+  if (/^(diff |--- |\+\+\+ |@@)/.test(line)) return "text-muted";
+  if (line.startsWith("+")) return "bg-good-soft";
+  if (line.startsWith("-")) return "bg-bad-soft";
+  return "";
+}
+
+function Fix({ fix }: { fix: NonNullable<Finding["fix"]> }) {
+  if (fix.status === "none") {
+    return (
+      <section className="mt-5 border-t border-line pt-4 text-sm">
+        <h3 className="mb-1.5 font-medium">No fix to show</h3>
+        <p className="whitespace-pre-wrap wrap-anywhere text-muted">{fix.reason}</p>
+      </section>
+    );
+  }
+  const { summary, explanation, patch, proof } = fix;
+  const { runs, tests, crawl } = proof;
+  return (
+    <section className="mt-5 border-t border-line pt-4 text-sm">
+      <h3 className="mb-1.5 font-medium">Proposed fix</h3>
+      <p className="font-medium">{summary}</p>
+      {explanation && <p className="mt-1.5 whitespace-pre-wrap">{explanation}</p>}
+      <pre className="mt-3 max-h-96 overflow-auto rounded bg-page py-3 text-xs">
+        <code className="block w-max min-w-full">
+          {patch
+            .trimEnd()
+            .split("\n")
+            .map((line, index) => (
+              <span key={index} className={`block px-3 ${lineStyle(line)}`}>
+                {line || " "}
+              </span>
+            ))}
+        </code>
+      </pre>
+      <h4 className="mt-4 mb-1 font-medium">Checked on a copy of the app</h4>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>
+          The test failed {runs} of {runs} times without the fix, and passed {runs} of {runs} times
+          with it.
+        </li>
+        {tests && (
+          <li>
+            {tests.passed} of {tests.total} of the app&apos;s own tests pass.
+            {tests.passed < tests.total && " The others already failed before."}
+          </li>
+        )}
+        <li>
+          A crawl of {count(crawl.pages, "page")} and {count(crawl.actions, "action")} found no new
+          problems.
+        </li>
+      </ul>
+      <p className="mt-3 text-muted">
+        AI wrote this. The checks can&apos;t tell whether it&apos;s the change you want, so review
+        it first. Your own files haven&apos;t been changed.
+      </p>
+    </section>
+  );
+}
+
+function Diagnosis({
+  diagnosis,
+  proven,
+}: {
+  diagnosis: NonNullable<Finding["diagnosis"]>;
+  proven: boolean;
+}) {
   if (diagnosis.status === "unexplained") {
     return (
       <section className="mt-5 border-t border-line pt-4 text-sm">
@@ -79,8 +146,9 @@ function Diagnosis({ diagnosis }: { diagnosis: NonNullable<Finding["diagnosis"]>
         <pre className="max-h-60 overflow-auto rounded bg-page p-3 text-xs">{test.failure}</pre>
       </details>
       <p className="mt-3 text-muted">
-        AI wrote this. The test really fails, but the cause isn&apos;t proven until a fix makes it
-        pass.
+        {proven
+          ? "AI wrote this. The fix below makes the test pass."
+          : "AI wrote this. The test really fails, but the cause isn't proven until a fix makes it pass."}
       </p>
     </section>
   );
@@ -135,7 +203,10 @@ export function FindingCard({ finding }: { finding: Finding }) {
           </a>
         )}
       </div>
-      {finding.diagnosis && <Diagnosis diagnosis={finding.diagnosis} />}
+      {finding.diagnosis && (
+        <Diagnosis diagnosis={finding.diagnosis} proven={finding.fix?.status === "verified"} />
+      )}
+      {finding.fix && <Fix fix={finding.fix} />}
     </article>
   );
 }

@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EXPLORING_SHARE, type AiSettings } from "@sentinel/agent";
+import { DIAGNOSIS_SHARE, EXPLORING_SHARE, type AiSettings } from "@sentinel/agent";
 import { crawl, type Finding } from "@sentinel/crawler";
 import { isLocalUrl } from "@sentinel/crawler/local-url";
 import {
@@ -11,6 +11,7 @@ import {
   finishRun,
   heartbeat,
   saveDiagnosis,
+  saveFix,
   type AiStats,
   type claimRun,
   type Database,
@@ -18,6 +19,7 @@ import {
 } from "@sentinel/db";
 import { diagnoseAll } from "@sentinel/diagnosis";
 import { explore } from "@sentinel/explorer";
+import { fixAll } from "@sentinel/fixer";
 import { serveApp, type ServedApp } from "@sentinel/sandbox";
 
 const HEARTBEAT_MS = 2_000;
@@ -100,18 +102,33 @@ export async function processRun(
 
       // Without a folder there is no source code to look at.
       if (project.appPath && stopped !== "error") {
+        const all = [...known, ...findings];
         const diagnoses = await diagnoseAll({
           url,
           appDir: path.resolve(REPO_DIR, project.appPath),
-          findings: [...known, ...findings],
+          findings: all,
           serverLog: await served?.logs(),
           model,
-          budgetUsd: budgetUsd - costUsd,
+          budgetUsd: (budgetUsd - costUsd) * DIAGNOSIS_SHARE,
           signal,
           onProgress: say,
           onDiagnosis: ({ id }, diagnosis) => saveDiagnosis(db, run.id, id, diagnosis),
         });
         for (const diagnosis of diagnoses.values()) aiStats.costUsd += diagnosis.costUsd;
+
+        const fixes = await fixAll({
+          repoDir: REPO_DIR,
+          appPath: project.appPath,
+          caFile: process.env.SENTINEL_CA_FILE,
+          findings: all,
+          diagnoses,
+          model,
+          budgetUsd: budgetUsd - aiStats.costUsd,
+          signal,
+          onProgress: say,
+          onFix: ({ id }, fix) => saveFix(db, run.id, id, fix),
+        });
+        for (const fix of fixes.values()) aiStats.costUsd += fix.costUsd;
       }
     }
     if (served) await addServerLog(db, run.id, await served.logs());

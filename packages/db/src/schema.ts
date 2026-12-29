@@ -1,5 +1,6 @@
 import type { FindingKind, Judgment, Step } from "@sentinel/crawler";
 import type { Diagnosis } from "@sentinel/diagnosis/types";
+import type { Fix } from "@sentinel/fixer/types";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -52,7 +53,7 @@ export interface RunStats {
 export interface AiStats {
   model: string;
   budgetUsd: number;
-  /** Exploring and diagnosing together. Estimated from token counts and list prices. */
+  /** Exploring, diagnosing and fixing together. Estimated from token counts and list prices. */
   costUsd: number;
   turns: number;
   rejected: number;
@@ -125,6 +126,7 @@ export const findings = pgTable(
     status: text().$type<"confirmed" | "flaky">().notNull(),
     judgment: jsonb().$type<Judgment>(),
     diagnosis: jsonb().$type<Diagnosis>(),
+    fix: jsonb().$type<Fix>(),
   },
   (table) => [uniqueIndex("findings_label").on(table.runId, table.label)],
 );

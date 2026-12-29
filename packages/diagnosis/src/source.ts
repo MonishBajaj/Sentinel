@@ -14,9 +14,11 @@ const MAX_LISTED = 400;
  * path the model makes up leads to a secret or to another folder.
  */
 export class Source {
+  readonly #texts: Map<string, string>;
   readonly #files: Map<string, string[]>;
 
   constructor(files: Map<string, string>) {
+    this.#texts = files;
     this.#files = new Map([...files].map(([name, text]) => [name, text.split(/\r?\n/)]));
   }
 
@@ -51,6 +53,12 @@ export class Source {
     const lines = this.#files.get(path.posix.normalize(file));
     if (!lines) throw new Error(`There is no file called ${file}.`);
     return lines;
+  }
+
+  /** A whole file, exactly as it is on disk. */
+  text(file: string): string {
+    this.#get(file);
+    return this.#texts.get(path.posix.normalize(file))!;
   }
 
   read(file: string, fromLine: number): string {

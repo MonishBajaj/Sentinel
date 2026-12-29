@@ -8,7 +8,8 @@
     "verify": "node scripts/verify.ts",
     "crawl": "node scripts/crawl.ts",
     "explore": "node scripts/explore.ts",
-    "diagnose": "node scripts/diagnose.ts"
+    "diagnose": "node scripts/diagnose.ts",
+    "fix": "node scripts/fix.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
@@ -16,6 +17,8 @@
     "@sentinel/crawler": "workspace:*",
     "@sentinel/diagnosis": "workspace:*",
     "@sentinel/explorer": "workspace:*",
+    "@sentinel/fixer": "workspace:*",
+    "@sentinel/sandbox": "workspace:*",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.9.0"
