@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+:root {
+  --page: #f4f6f8;
+  --panel: #ffffff;
+  --ink: #17212b;
+  --muted: #566372;
+  --line: #d5dce3;
+  --accent: #1d5f8a;
+  --accent-ink: #ffffff;
+  --bad: #ad2f1f;
+  --bad-soft: #fbe9e6;
+  --warn: #83560a;
+  --warn-soft: #fbf0d9;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #10161c;
+    --panel: #18212a;
+    --ink: #e5ebf0;
+    --muted: #9aa8b5;
+    --line: #2d3a46;
+    --accent: #7fbce3;
+    --accent-ink: #0d1a24;
+    --bad: #f3907f;
+    --bad-soft: #3a201c;
+    --warn: #e6b862;
+    --warn-soft: #362a13;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink;
+  }
+  h1 {
+    @apply text-2xl font-semibold tracking-tight text-balance;
+  }
+  h2 {
+    @apply text-lg font-semibold;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-accent;
+  }
+}

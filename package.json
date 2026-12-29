@@ -17,7 +17,12 @@
     "test:sandbox": "pnpm --filter @sentinel/sandbox test:docker",
     "crawl": "node packages/crawler/src/cli.ts",
     "test:browser": "pnpm --filter @sentinel/crawler test:browser",
-    "bench:crawl": "pnpm --filter @sentinel/benchmark-shop crawl"
+    "bench:crawl": "pnpm --filter @sentinel/benchmark-shop crawl",
+    "db:up": "docker compose up --detach --wait",
+    "db:setup": "pnpm --filter @sentinel/db run setup",
+    "test:db": "pnpm --filter @sentinel/db test:db",
+    "sentinel": "pnpm db:up && pnpm db:setup && pnpm --parallel --filter @sentinel/dashboard --filter @sentinel/worker run dev",
+    "test:dashboard": "pnpm --filter @sentinel/dashboard test:e2e"
   },
   "devDependencies": {
     "prettier": "^3.10.3"
