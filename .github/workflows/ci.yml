@@ -42,3 +42,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @sentinel/benchmark-shop exec playwright install --with-deps chromium
       - run: pnpm bench:verify
+
+  sandbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:sandbox
+      - run: pnpm sandbox apps/shop
