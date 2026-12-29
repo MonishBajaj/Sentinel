@@ -1,0 +1,40 @@
+diff --git a/app/checkout/page.tsx b/app/checkout/page.tsx
+index 010806d..a04e3ed 100644
+--- a/app/checkout/page.tsx
++++ b/app/checkout/page.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ 
+ import { useRouter } from "next/navigation";
+-import { useState } from "react";
++import { useRef, useState } from "react";
+ import { useCart } from "@/components/cart-provider";
+ import { OrderSummary } from "@/components/order-summary";
+ import { isValidCoupon, quoteCart } from "@/lib/pricing";
+@@ -12,9 +12,12 @@ export default function CheckoutPage() {
+   const { lines, clear } = useCart();
+   const [coupon, setCoupon] = useState("");
+   const [error, setError] = useState("");
++  const submitting = useRef(false);
+ 
+   async function placeOrder(event: React.FormEvent<HTMLFormElement>) {
+     event.preventDefault();
++    if (submitting.current) return;
++    submitting.current = true;
+     setError("");
+     const form = new FormData(event.currentTarget);
+     try {
+@@ -34,11 +37,13 @@ export default function CheckoutPage() {
+       const result = await response.json();
+       if (!response.ok) {
+         setError(result.error);
++        submitting.current = false;
+         return;
+       }
+       clear();
+       router.push(`/orders/${result.id}`);
+     } catch {
++      submitting.current = false;
+       setError("We couldn't place your order. Please try again.");
+     }
+   }

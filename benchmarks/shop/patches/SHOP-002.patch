@@ -1,0 +1,19 @@
+diff --git a/lib/catalog.ts b/lib/catalog.ts
+index b95b97f..49f33d7 100644
+--- a/lib/catalog.ts
++++ b/lib/catalog.ts
+@@ -9,11 +9,12 @@ export function filterProducts(
+   query: string,
+   category: Category | "all",
+ ): Product[] {
+-  const pattern = new RegExp(query.trim(), "i");
++  const needle = query.trim().toLowerCase();
+   return products.filter(
+     (product) =>
+       (category === "all" || product.category === category) &&
+-      (pattern.test(product.name) || pattern.test(product.description)),
++      (product.name.toLowerCase().includes(needle) ||
++        product.description.toLowerCase().includes(needle)),
+   );
+ }
+ 

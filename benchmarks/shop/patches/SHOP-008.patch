@@ -1,0 +1,24 @@
+diff --git a/app/cart/page.tsx b/app/cart/page.tsx
+index 50ab0ea..2e46e11 100644
+--- a/app/cart/page.tsx
++++ b/app/cart/page.tsx
+@@ -26,7 +26,7 @@ export default function CartPage() {
+     <>
+       <h1>Your cart</h1>
+       <ul className="cart">
+-        {rows.map((row, index) => (
++        {rows.map((row) => (
+           <li key={row.productId} data-testid="cart-row">
+             <span>{row.product.name}</span>
+             <label>
+@@ -43,7 +43,9 @@ export default function CartPage() {
+             <button
+               type="button"
+               aria-label={`Remove ${row.product.name}`}
+-              onClick={() => removeAt(index)}
++              onClick={() =>
++                removeAt(lines.findIndex((line) => line.productId === row.productId))
++              }
+             >
+               Remove
+             </button>

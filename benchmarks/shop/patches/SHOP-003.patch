@@ -1,0 +1,13 @@
+diff --git a/lib/catalog.ts b/lib/catalog.ts
+index b95b97f..091d4c8 100644
+--- a/lib/catalog.ts
++++ b/lib/catalog.ts
+@@ -35,7 +35,7 @@ export function sortProducts(products: Product[], sort: SortKey): Product[] {
+ }
+ 
+ export function pageCount(total: number): number {
+-  return Math.max(1, Math.floor(total / PAGE_SIZE));
++  return Math.max(1, Math.ceil(total / PAGE_SIZE));
+ }
+ 
+ export function paginate(products: Product[], page: number): Product[] {

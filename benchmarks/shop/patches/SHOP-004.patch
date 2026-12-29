@@ -1,0 +1,14 @@
+diff --git a/lib/catalog.ts b/lib/catalog.ts
+index b95b97f..1f1fb8c 100644
+--- a/lib/catalog.ts
++++ b/lib/catalog.ts
+@@ -19,8 +19,7 @@ export function filterProducts(
+ 
+ export function sortProducts(products: Product[], sort: SortKey): Product[] {
+   const sorted = [...products];
+-  const byPrice = (a: Product, b: Product) =>
+-    String(a.priceCents).localeCompare(String(b.priceCents));
++  const byPrice = (a: Product, b: Product) => a.priceCents - b.priceCents;
+ 
+   switch (sort) {
+     case "price-asc":

@@ -1,0 +1,28 @@
+diff --git a/app/products/[slug]/page.tsx b/app/products/[slug]/page.tsx
+index 9a9b12f..74f48ce 100644
+--- a/app/products/[slug]/page.tsx
++++ b/app/products/[slug]/page.tsx
+@@ -8,7 +8,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug:
+   const product = products.find((item) => item.slug === slug);
+   if (!product) notFound();
+ 
+-  const { width, height, depth } = product.dimensions!;
++  const { width, height, depth } = product.dimensions ?? {};
+ 
+   return (
+     <article className="product">
+@@ -17,9 +17,11 @@ export default async function ProductPage({ params }: { params: Promise<{ slug:
+         <h1>{product.name}</h1>
+         <p data-testid="price">{formatPrice(product.priceCents)}</p>
+         <p>{product.description}</p>
+-        <p data-testid="dimensions">
+-          {width} × {height} × {depth} cm
+-        </p>
++        {product.dimensions && (
++          <p data-testid="dimensions">
++            {width} × {height} × {depth} cm
++          </p>
++        )}
+         <AddToCart productId={product.id} />
+       </div>
+     </article>

@@ -1,0 +1,13 @@
+diff --git a/lib/pricing.ts b/lib/pricing.ts
+index a7b2429..1504ebb 100644
+--- a/lib/pricing.ts
++++ b/lib/pricing.ts
+@@ -23,7 +23,7 @@ function discountFor(subtotalCents: number, code: string): number {
+   if (!isValidCoupon(code)) return 0;
+   const coupon = coupons[code.trim().toUpperCase()];
+   if (coupon.type === "percent") return Math.round((subtotalCents * coupon.value) / 100);
+-  return coupon.cents;
++  return Math.min(coupon.cents, subtotalCents);
+ }
+ 
+ export function quoteCart(lines: CartLine[], products: Product[], coupon = ""): Quote {

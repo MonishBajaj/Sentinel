@@ -1,0 +1,144 @@
+[
+  {
+    "id": "SHOP-001",
+    "title": "Gift card page crashes",
+    "signal": "http-5xx",
+    "severity": "high",
+    "route": "/products/gift-card",
+    "trigger": ["Open /products/gift-card"],
+    "expected": "The page loads and leaves out the dimensions.",
+    "actual": "The server responds with a 500.",
+    "file": "app/products/[slug]/page.tsx",
+    "rootCause": "The optional dimensions field is destructured behind a non-null assertion, but gift cards have no dimensions.",
+    "patch": "patches/SHOP-001.patch"
+  },
+  {
+    "id": "SHOP-002",
+    "title": "Searching for a bracket crashes the catalog",
+    "signal": "uncaught-exception",
+    "severity": "high",
+    "route": "/",
+    "trigger": ["Open /", "Type ( in the search box"],
+    "expected": "The catalog shows 0 products.",
+    "actual": "The page crashes with an invalid regular expression error.",
+    "file": "lib/catalog.ts",
+    "rootCause": "filterProducts passes raw user input to the RegExp constructor.",
+    "patch": "patches/SHOP-002.patch"
+  },
+  {
+    "id": "SHOP-003",
+    "title": "Last page of products is unreachable",
+    "signal": "broken-flow",
+    "severity": "medium",
+    "route": "/",
+    "trigger": ["Open /", "Click Next until it is disabled", "Count the products shown"],
+    "expected": "All 13 products are shown across 3 pages.",
+    "actual": "Paging stops at page 2, after 12 products.",
+    "file": "lib/catalog.ts",
+    "rootCause": "pageCount rounds down, so a partly filled last page is dropped.",
+    "patch": "patches/SHOP-003.patch"
+  },
+  {
+    "id": "SHOP-004",
+    "title": "Price sort is in the wrong order",
+    "signal": "broken-flow",
+    "severity": "medium",
+    "route": "/",
+    "trigger": ["Open /", "Sort by Price: low to high"],
+    "expected": "Prices ascend, starting at $8.00.",
+    "actual": "$118.00 is listed before $8.00.",
+    "file": "lib/catalog.ts",
+    "rootCause": "sortProducts compares prices as strings instead of numbers.",
+    "patch": "patches/SHOP-004.patch"
+  },
+  {
+    "id": "SHOP-005",
+    "title": "Shipping is charged on a $50 order",
+    "signal": "broken-flow",
+    "severity": "medium",
+    "route": "/cart",
+    "trigger": ["Add one Wool Desk Mat ($50.00) to the cart", "Open /cart"],
+    "expected": "Shipping is free, as the home page promises for $50 or more.",
+    "actual": "Shipping costs $5.99.",
+    "file": "lib/pricing.ts",
+    "rootCause": "shippingFor uses > where the policy needs >=.",
+    "patch": "patches/SHOP-005.patch"
+  },
+  {
+    "id": "SHOP-006",
+    "title": "A coupon can make the total negative",
+    "signal": "broken-flow",
+    "severity": "high",
+    "route": "/checkout",
+    "trigger": [
+      "Add one Sticker Pack ($8.00) to the cart",
+      "Open /checkout",
+      "Enter coupon TAKE20"
+    ],
+    "expected": "The discount stops at $8.00, so the total is $5.99 for shipping.",
+    "actual": "The total is -$6.01.",
+    "file": "lib/pricing.ts",
+    "rootCause": "discountFor doesn't cap fixed coupons at the subtotal.",
+    "patch": "patches/SHOP-006.patch"
+  },
+  {
+    "id": "SHOP-007",
+    "title": "Subscribing without an email causes a server error",
+    "signal": "http-5xx",
+    "severity": "medium",
+    "route": "/",
+    "trigger": ["Open /", "Click Subscribe with the email field empty"],
+    "expected": "The API responds with 400 and the form asks for a valid email.",
+    "actual": "The API responds with 500.",
+    "file": "app/api/newsletter/route.ts",
+    "rootCause": "The handler calls trim on body.email without checking that it is a string.",
+    "patch": "patches/SHOP-007.patch"
+  },
+  {
+    "id": "SHOP-008",
+    "title": "Removing a cart item removes a different one",
+    "signal": "broken-flow",
+    "severity": "high",
+    "route": "/cart",
+    "trigger": [
+      "Add Travel Mug, then Canvas Tote",
+      "Open /cart",
+      "Click Remove next to Canvas Tote"
+    ],
+    "expected": "Travel Mug stays in the cart.",
+    "actual": "Travel Mug is removed and Canvas Tote stays.",
+    "file": "app/cart/page.tsx",
+    "rootCause": "The page passes an index from the alphabetical rows to removeAt, which expects an index into the unsorted cart.",
+    "patch": "patches/SHOP-008.patch"
+  },
+  {
+    "id": "SHOP-009",
+    "title": "Double-clicking Place order creates two orders",
+    "signal": "broken-flow",
+    "severity": "high",
+    "route": "/checkout",
+    "trigger": [
+      "Add any product and open /checkout",
+      "Fill in the form",
+      "Double-click Place order"
+    ],
+    "expected": "One order is created.",
+    "actual": "Two orders are created.",
+    "file": "app/checkout/page.tsx",
+    "rootCause": "placeOrder has no guard against running again while a request is in flight.",
+    "patch": "patches/SHOP-009.patch"
+  },
+  {
+    "id": "SHOP-010",
+    "title": "Travel Mug image is missing",
+    "signal": "console-error",
+    "severity": "low",
+    "route": "/products/travel-mug",
+    "trigger": ["Open /products/travel-mug"],
+    "expected": "The product image loads.",
+    "actual": "The image request returns 404 and the browser logs an error.",
+    "file": "lib/products.ts",
+    "rootCause": "The image path uses travel_mug.svg, but the file is travel-mug.svg.",
+    "patch": "patches/SHOP-010.patch"
+  }
+]

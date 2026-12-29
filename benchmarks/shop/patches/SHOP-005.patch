@@ -1,0 +1,13 @@
+diff --git a/lib/pricing.ts b/lib/pricing.ts
+index a7b2429..e269a22 100644
+--- a/lib/pricing.ts
++++ b/lib/pricing.ts
+@@ -16,7 +16,7 @@ export function isValidCoupon(code: string): boolean {
+ 
+ function shippingFor(subtotalCents: number): number {
+   if (subtotalCents === 0) return 0;
+-  return subtotalCents > FREE_SHIPPING_THRESHOLD_CENTS ? 0 : SHIPPING_CENTS;
++  return subtotalCents >= FREE_SHIPPING_THRESHOLD_CENTS ? 0 : SHIPPING_CENTS;
+ }
+ 
+ function discountFor(subtotalCents: number, code: string): number {

@@ -1,0 +1,13 @@
+diff --git a/lib/products.ts b/lib/products.ts
+index ba4c86f..2bb9435 100644
+--- a/lib/products.ts
++++ b/lib/products.ts
+@@ -38,7 +38,7 @@ export const products: Product[] = [
+     description: "Keeps coffee hot for six hours.",
+     category: "drinkware",
+     priceCents: 2800,
+-    image: "/products/travel_mug.svg",
++    image: "/products/travel-mug.svg",
+     dimensions: { width: 8, height: 20, depth: 8 },
+   },
+   {
