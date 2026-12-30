@@ -48,6 +48,9 @@ importers:
       '@sentinel/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@sentinel/github':
+        specifier: workspace:*
+        version: link:../../packages/github
       next:
         specifier: ^16.0.0
         version: 16.5.3(@babel/core@7.29.21)(@opentelemetry/api@1.10.0)(@playwright/test@1.63.0)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -341,6 +344,31 @@ importers:
       zod:
         specifier: ^4.0.0
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.8
+      typescript:
+        specifier: ^5.9.0
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.0
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(vite@8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16))
+
+  packages/github:
+    dependencies:
+      '@sentinel/crawler':
+        specifier: workspace:*
+        version: link:../crawler
+      '@sentinel/diagnosis':
+        specifier: workspace:*
+        version: link:../diagnosis
+      '@sentinel/fixer':
+        specifier: workspace:*
+        version: link:../fixer
+      diff:
+        specifier: ^8.0.0
+        version: 8.0.4
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

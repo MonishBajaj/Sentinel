@@ -4,7 +4,7 @@ import { Budget, DEFAULT_MODEL, runAgent, type ToolUse } from "@sentinel/agent";
 import type { Finding } from "@sentinel/crawler";
 import type { Diagnosis } from "@sentinel/diagnosis";
 import { Source } from "@sentinel/diagnosis/source";
-import { applyEdits, createPatch } from "./edits.ts";
+import { applyEdits, blobSha, createPatch } from "./edits.ts";
 import { openingMessage, SYSTEM, WRAP_UP, type Explained } from "./prompt.ts";
 import { parseCall, tools, type ToolCall } from "./tools.ts";
 import type { Fix } from "./types.ts";
@@ -78,8 +78,18 @@ class Repair {
     onProgress?.(`Fix: ${this.#finding.id}, checking attempt ${this.attempts}`);
     try {
       const proof = await workshop.verify(changes, this.#finding, this.#diagnosis.test);
-      const files = changes.map(({ file }) => path.posix.join(appPath, file));
-      this.verified = { status: "verified", summary, explanation, patch, files, proof };
+      const name = (file: string) => path.posix.join(appPath, file);
+      this.verified = {
+        status: "verified",
+        summary,
+        explanation,
+        patch,
+        files: changes.map(({ file }) => name(file)),
+        originals: Object.fromEntries(
+          changes.map(({ file, before }) => [name(file), blobSha(before)]),
+        ),
+        proof,
+      };
       return "The fix passed every check.";
     } catch (error) {
       signal?.throwIfAborted();

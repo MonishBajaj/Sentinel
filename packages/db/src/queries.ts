@@ -7,6 +7,7 @@ import {
   evidence,
   findings,
   projects,
+  pullRequests,
   runEvents,
   runs,
   type AiStats,
@@ -126,7 +127,7 @@ export async function getRunSnapshot(db: Database, id: string) {
   if (!row) return undefined;
   const { run, project } = row;
 
-  const [events, found, files] = await Promise.all([
+  const [events, found, files, pulls] = await Promise.all([
     db
       .select({ id: runEvents.id, message: runEvents.message, createdAt: runEvents.createdAt })
       .from(runEvents)
@@ -137,8 +138,19 @@ export async function getRunSnapshot(db: Database, id: string) {
       .select({ id: evidence.id, findingId: evidence.findingId, kind: evidence.kind })
       .from(evidence)
       .where(eq(evidence.runId, id)),
+    db
+      .select({ pull: pullRequests })
+      .from(pullRequests)
+      .innerJoin(findings, eq(findings.id, pullRequests.findingId))
+      .where(eq(findings.runId, id)),
   ]);
 
+  const pullOf = (findingId: string) => {
+    const pull = pulls.find((entry) => entry.pull.findingId === findingId)?.pull;
+    if (!pull) return null;
+    const { repo, status, number, url, error } = pull;
+    return { repo, status, number, url, error };
+  };
   const labelNumber = (label: string) => Number(label.split("-")[1]);
   return {
     id: run.id,
@@ -170,6 +182,7 @@ export async function getRunSnapshot(db: Database, id: string) {
         judgment: finding.judgment,
         diagnosis: finding.diagnosis,
         fix: finding.fix,
+        pullRequest: pullOf(finding.id),
         screenshotId: files.find((file) => file.findingId === finding.id)?.id ?? null,
       })),
     serverLogId: files.find((file) => file.kind === "server-log")?.id ?? null,
@@ -184,6 +197,65 @@ export async function getEvidence(db: Database, id: string) {
     .from(evidence)
     .where(eq(evidence.id, id));
   return file;
+}
+
+// ---- Approving fixes ----
+
+/** An attempt to open a pull request that takes longer than this was cut off. */
+const OPENING_TIMEOUT = sql`now() - interval '2 minutes'`;
+
+export type Approval =
+  | { status: "claimed"; finding: ApprovedFinding }
+  | { status: "open"; number: number; url: string }
+  | { status: "busy" }
+  | { status: "no-fix" };
+type ApprovedFinding = Omit<typeof findings.$inferSelect, "diagnosis" | "fix"> & {
+  diagnosis: Extract<Diagnosis, { status: "explained" }>;
+  fix: Extract<Fix, { status: "verified" }>;
+};
+
+/** Records that a person approved a fix. Only one caller at a time gets to act on it. */
+export async function claimApproval(
+  db: Database,
+  findingId: string,
+  repo: string,
+): Promise<Approval> {
+  const [finding] = await db.select().from(findings).where(eq(findings.id, findingId));
+  const { diagnosis, fix } = finding ?? {};
+  if (fix?.status !== "verified" || diagnosis?.status !== "explained") return { status: "no-fix" };
+
+  const values = { repo, status: "opening" as const, error: null, approvedAt: sql`now()` };
+  const [claimed] = await db
+    .insert(pullRequests)
+    .values({ findingId, ...values })
+    .onConflictDoUpdate({
+      target: pullRequests.findingId,
+      set: values,
+      setWhere: or(
+        eq(pullRequests.status, "failed"),
+        and(eq(pullRequests.status, "opening"), lt(pullRequests.approvedAt, OPENING_TIMEOUT)),
+      ),
+    })
+    .returning();
+  if (claimed) return { status: "claimed", finding: { ...finding, diagnosis, fix } };
+
+  const [pull] = await db.select().from(pullRequests).where(eq(pullRequests.findingId, findingId));
+  if (pull?.status === "open" && pull.number && pull.url) {
+    return { status: "open", number: pull.number, url: pull.url };
+  }
+  return { status: "busy" };
+}
+
+export async function finishApproval(
+  db: Database,
+  findingId: string,
+  result: { number: number; url: string } | { error: string },
+) {
+  const values =
+    "error" in result
+      ? { status: "failed" as const, error: clean(result.error).slice(0, MAX_ERROR) }
+      : { status: "open" as const, ...result };
+  await db.update(pullRequests).set(values).where(eq(pullRequests.findingId, findingId));
 }
 
 // ---- The worker's side ----

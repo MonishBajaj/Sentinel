@@ -22,6 +22,8 @@ export type Fix = {
       patch: string;
       /** Changed files, relative to the repository. */
       files: string[];
+      /** Git's hash of each file as it was before, to tell whether it's still the same. */
+      originals?: Record<string, string>;
       proof: Proof;
     }
   /** Fixes that didn't pass are never handed out, only the reason. */

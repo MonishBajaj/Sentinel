@@ -1,9 +1,12 @@
 "use server";
 
-import { cancelRun, createProject, startRun } from "@sentinel/db";
+import { cancelRun, claimApproval, createProject, finishApproval, startRun } from "@sentinel/db";
+import { openPullRequest, readApp, readLocalRepo, registration } from "@sentinel/github";
 import { isLocalUrl } from "@sentinel/crawler/local-url";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb, isId } from "@/lib/db";
+import { REPO_DIR, STATE_COOKIE } from "@/lib/github";
 
 export interface FormState {
   error?: string;
@@ -42,4 +45,55 @@ export async function start(form: FormData) {
 export async function cancel(runId: string) {
   if (!isId(runId)) throw new Error("Unknown run.");
   await cancelRun(getDb(), runId);
+}
+
+export interface ApprovalState {
+  error?: string;
+  pullRequest?: { number: number; url: string };
+}
+
+/** The only way to a pull request. `repo` is what the page showed when the user approved. */
+export async function approve(findingId: string, repo: string): Promise<ApprovalState> {
+  if (!isId(findingId)) return { error: "Unknown problem." };
+  const [app, local] = await Promise.all([readApp(), readLocalRepo(REPO_DIR)]);
+  if (!app) return { error: "Connect GitHub first." };
+  if (!local.repo || `${local.repo.owner}/${local.repo.name}` !== repo) {
+    return { error: "This folder now belongs to another repository. Reload the page." };
+  }
+
+  const approval = await claimApproval(getDb(), findingId, repo);
+  if (approval.status === "open") {
+    return { pullRequest: { number: approval.number, url: approval.url } };
+  }
+  if (approval.status === "busy") {
+    return { error: "This pull request is already being opened. Reload the page in a moment." };
+  }
+  if (approval.status === "no-fix") return { error: "This problem has no fix that passed." };
+
+  const { finding } = approval;
+  try {
+    const { diagnosis, fix } = finding;
+    const pullRequest = await openPullRequest(app, local, local.repo, { finding, diagnosis, fix });
+    await finishApproval(getDb(), findingId, pullRequest);
+    return { pullRequest };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await finishApproval(getDb(), findingId, { error: message });
+    return { error: message };
+  }
+}
+
+/** Prepares the form that takes the user to GitHub to register their app. */
+export async function prepareRegistration() {
+  const { repo } = await readLocalRepo(REPO_DIR);
+  if (!repo) throw new Error("This folder's git remote isn't on GitHub.");
+  const state = crypto.randomUUID();
+  // GitHub sends this back, which shows that the answer belongs to this browser's request.
+  (await cookies()).set(STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/github",
+    maxAge: 3600,
+  });
+  return registration(repo, `http://${(await headers()).get("host")}`, state);
 }

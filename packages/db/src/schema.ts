@@ -131,6 +131,23 @@ export const findings = pgTable(
   (table) => [uniqueIndex("findings_label").on(table.runId, table.label)],
 );
 
+/**
+ * One row per approved fix. The unique key makes sure that approving twice, for example with
+ * a double click, can't open two pull requests.
+ */
+export const pullRequests = pgTable("pull_requests", {
+  findingId: uuid("finding_id")
+    .primaryKey()
+    .references(() => findings.id, { onDelete: "cascade" }),
+  /** Such as "owner/name". */
+  repo: text().notNull(),
+  status: text().$type<"opening" | "open" | "failed">().notNull(),
+  number: integer(),
+  url: text(),
+  error: text(),
+  approvedAt: time("approved_at").notNull().defaultNow(),
+});
+
 export type EvidenceKind = "screenshot" | "server-log";
 
 /** Files behind a run or finding. Kept in Postgres so the worker needs no shared disk. */

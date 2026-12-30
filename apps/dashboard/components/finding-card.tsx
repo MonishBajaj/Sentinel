@@ -1,5 +1,7 @@
 import type { RunSnapshot } from "@sentinel/db";
 import { count } from "@/lib/format";
+import type { GitHubTarget } from "@/lib/github";
+import { Approval } from "./approval";
 import { Status } from "./status";
 
 type Finding = RunSnapshot["findings"][number];
@@ -154,7 +156,7 @@ function Diagnosis({
   );
 }
 
-export function FindingCard({ finding }: { finding: Finding }) {
+export function FindingCard({ finding, github }: { finding: Finding; github: GitHubTarget }) {
   const screenshot = finding.screenshotId && `/api/evidence/${finding.screenshotId}`;
   return (
     <article className="rounded-lg border border-line bg-panel p-5">
@@ -207,6 +209,9 @@ export function FindingCard({ finding }: { finding: Finding }) {
         <Diagnosis diagnosis={finding.diagnosis} proven={finding.fix?.status === "verified"} />
       )}
       {finding.fix && <Fix fix={finding.fix} />}
+      {finding.fix?.status === "verified" && (
+        <Approval findingId={finding.id} pullRequest={finding.pullRequest} github={github} />
+      )}
     </article>
   );
 }

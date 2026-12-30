@@ -7,9 +7,11 @@ import {
   addEvent,
   addFinding,
   cancelRun,
+  claimApproval,
   claimRun,
   createProject,
   failStaleRuns,
+  finishApproval,
   finishRun,
   getEvidence,
   getProject,
@@ -171,6 +173,44 @@ describe("results", () => {
     await saveFix(db, id, "F-1", fix);
     const snapshot = await getRunSnapshot(db, id);
     expect(snapshot?.findings.map((finding) => finding.fix)).toEqual([fix, null]);
+  });
+
+  it("lets one caller at a time act on an approved fix", async () => {
+    const id = await runningRun();
+    await addFinding(db, id, { ...FINDING, id: "F-1" });
+    const [{ id: findingId }] = (await getRunSnapshot(db, id))!.findings;
+    const approve = () => claimApproval(db, findingId, "acme/shop");
+    const shared = { costUsd: 0, turns: 1, summary: "", explanation: "" };
+    const test = { name: "", source: "", checkLines: [], failure: "", runs: 3 };
+    await saveDiagnosis(db, id, "F-1", { ...shared, status: "explained", causes: [], test });
+
+    await saveFix(db, id, "F-1", { ...shared, attempts: 1, status: "none", reason: "" });
+    expect(await approve()).toEqual({ status: "no-fix" });
+    const proof = { runs: 3, crawl: { pages: 1, actions: 1 } };
+    const fix = {
+      ...shared,
+      attempts: 1,
+      status: "verified" as const,
+      patch: "p",
+      files: [],
+      proof,
+    };
+    await saveFix(db, id, "F-1", fix);
+
+    const answers = await Promise.all([approve(), approve(), approve()]);
+    expect(answers.map(({ status }) => status).sort()).toEqual(["busy", "busy", "claimed"]);
+
+    await finishApproval(db, findingId, { error: "No luck" });
+    const pullRequest = async () => (await getRunSnapshot(db, id))!.findings[0].pullRequest;
+    expect(await pullRequest()).toMatchObject({ status: "failed", error: "No luck" });
+
+    expect(await approve()).toMatchObject({ status: "claimed", finding: { id: findingId, fix } });
+    await db.execute(sql`update pull_requests set approved_at = now() - interval '3 minutes'`);
+    expect(await approve()).toMatchObject({ status: "claimed" });
+
+    await finishApproval(db, findingId, { number: 4, url: "https://x/4" });
+    expect(await approve()).toEqual({ status: "open", number: 4, url: "https://x/4" });
+    expect(await pullRequest()).toMatchObject({ status: "open", number: 4, error: null });
   });
 
   it("lists each project with its latest run", async () => {

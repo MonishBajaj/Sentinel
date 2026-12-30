@@ -143,8 +143,9 @@ test("shows the likely cause, the failing test and the fix", async ({ page }) =>
     status: "verified",
     summary: "Leave out a missing size",
     explanation: "",
-    patch: `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old line\n+new line ${"long ".repeat(60)}\n`,
-    files: ["x"],
+    patch: `--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-old line\n+new line ${"long ".repeat(60)}\n`,
+    files: ["x.txt"],
+    originals: { "x.txt": "0906fbadffba7c7e7d20ac432b32475f96fbec30" },
     proof: { runs: 3, tests: { passed: 12, total: 12 }, crawl: { pages: 18, actions: 47 } },
   });
   await db.close();
@@ -171,6 +172,35 @@ test("shows the likely cause, the failing test and the fix", async ({ page }) =>
   const card = await explained.boundingBox();
   const sidebar = await page.getByRole("heading", { name: "Progress" }).boundingBox();
   expect(card!.x + card!.width).toBeLessThan(sidebar!.x);
+
+  // Register and install the app, as on GitHub.
+  await explained.getByRole("link", { name: "Connect GitHub" }).click();
+  await page.getByRole("button", { name: "Create GitHub App" }).click();
+  await expect(page.getByText("Sentinel for acme")).toBeVisible();
+  await page.getByRole("link", { name: "Create" }).click();
+  await page.getByRole("link", { name: "Install it on acme/shop" }).click();
+  await page.getByRole("link", { name: "Install" }).click();
+  await expect(page.getByText("Connected to acme/shop")).toBeVisible();
+
+  await page.goto(`/runs/${runId}`);
+  await expect(explained).toContainText("Ada <ada@example.com>");
+  await explained.getByRole("button", { name: "Approve and open pull request" }).click();
+  const link = explained.getByRole("link", { name: "Pull request #1" });
+  await expect(link).toBeVisible();
+  await page.reload();
+  await page.goto((await link.getAttribute("href"))!);
+  await expect(page.locator("body")).toContainText("Fix: Leave out a missing size");
+  await expect(page.locator("body")).toContainText("+new line long");
+});
+
+test("ignores app registrations that it didn't ask for", async ({ page }) => {
+  await page.goto("/github/callback?code=x&state=y");
+  await expect(page.getByText("didn't match a request from this browser")).toBeVisible();
+});
+
+test("only answers to local host names", async ({ request }) => {
+  const rebound = await request.get("/", { headers: { Host: "evil.example:4100" } });
+  expect(rebound.status()).toBe(403);
 });
 
 test("cancels a run in progress", async ({ page, serve }) => {

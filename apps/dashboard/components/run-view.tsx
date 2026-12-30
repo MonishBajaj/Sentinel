@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { cancel } from "@/app/actions";
 import { count, formatDuration, isActive } from "@/lib/format";
+import type { GitHubTarget } from "@/lib/github";
 import { FindingCard } from "./finding-card";
 import { Status } from "./status";
 
@@ -64,7 +65,7 @@ function AiSummary({ ai }: { ai: NonNullable<RunSnapshot["ai"]> }) {
   );
 }
 
-export function RunView({ initial }: { initial: RunSnapshot }) {
+export function RunView({ initial, github }: { initial: RunSnapshot; github: GitHubTarget }) {
   const { run, active, connected } = useLiveRun(initial);
   const [cancelling, startCancel] = useTransition();
 
@@ -119,7 +120,7 @@ export function RunView({ initial }: { initial: RunSnapshot }) {
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_17rem]">
         <section aria-label="Problems" className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {run.findings.map((finding) => (
-            <FindingCard key={finding.id} finding={finding} />
+            <FindingCard key={finding.id} finding={finding} github={github} />
           ))}
           {run.findings.length === 0 && (
             <p className="rounded-lg border border-dashed border-line p-8 text-center text-muted">

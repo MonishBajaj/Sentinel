@@ -5,7 +5,7 @@ import path from "node:path";
 import { Source } from "@sentinel/diagnosis/source";
 import type { StepResult } from "@sentinel/sandbox";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { applyEdits, createPatch, isProtected } from "../src/edits.ts";
+import { applyEdits, blobSha, createPatch, isProtected } from "../src/edits.ts";
 import { compareTests } from "../src/verify.ts";
 
 const source = (files: Record<string, string>) => new Source(new Map(Object.entries(files)));
@@ -64,7 +64,16 @@ describe("applyEdits", () => {
     attempt("lib/../a.test.ts", "x", "y").toThrow("off limits");
     attempt("../a.ts", "one").toThrow("no file");
     attempt("new.ts", "one").toThrow("no file");
+    attempt("a.ts", "two", "\u202etwo").toThrow("invisible");
     expect(() => applyEdits(files, [])).toThrow("at least one");
+  });
+});
+
+describe("blobSha", () => {
+  it("matches git", () => {
+    const text = "größe\r\n";
+    const sha = execFileSync("git", ["hash-object", "--stdin"], { input: text });
+    expect(blobSha(text)).toBe(sha.toString().trim());
   });
 });
 

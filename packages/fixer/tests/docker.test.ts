@@ -6,6 +6,7 @@ import { startFakeClaude, type Turn } from "@sentinel/agent/testing";
 import type { Finding } from "@sentinel/crawler";
 import type { Diagnosis } from "@sentinel/diagnosis";
 import { describe, it, type TestContext } from "vitest";
+import { blobSha } from "../src/edits.ts";
 import { fixAll } from "../src/fix.ts";
 
 // These follow scripts instead of a real model. They test everything around the model.
@@ -137,6 +138,7 @@ describe.concurrent("fixAll", () => {
       status: "verified",
       attempts: 4,
       files: ["web/step.js"],
+      originals: { "web/step.js": blobSha(FILES["web/step.js"]) },
       patch: expect.stringContaining("-exports.STEP = 2;\n+exports.STEP = 1;"),
       proof: { runs: 3, crawl: { pages: 2 } },
     });

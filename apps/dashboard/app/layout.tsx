@@ -12,9 +12,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body>
         <header className="border-b border-line bg-panel">
-          <div className="mx-auto max-w-5xl px-5 py-3.5">
+          <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-3.5">
             <Link href="/" className="font-semibold tracking-tight">
               Sentinel
+            </Link>
+            <Link href="/github" className="text-sm text-muted hover:underline">
+              GitHub
             </Link>
           </div>
         </header>

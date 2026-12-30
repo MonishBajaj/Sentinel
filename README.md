@@ -2,7 +2,7 @@
 
 Sentinel tests a web app, traces each failure to its root cause, and proposes a fix for a human to approve. Its core rule: **never show a fix without a test that failed before it and passes after it.**
 
-> **Status: week 7 of 10.** The benchmark, sandbox, crawler, dashboard, AI explorer, diagnosis and fixes work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6. The explorer, the diagnosis and the fixes haven't been scored with a real model yet. Pull requests aren't built yet.
+> **Status: week 8 of 10.** The benchmark, sandbox, crawler, dashboard, AI explorer, diagnosis, fixes and pull requests work. The crawler finds 4 of the 10 planted bugs with no false alarms. The AI explorer goes after the other 6. The explorer, the diagnosis and the fixes haven't been scored with a real model yet.
 
 ## What's here
 
@@ -17,6 +17,7 @@ Sentinel tests a web app, traces each failure to its root cause, and proposes a 
 | `packages/crawler`   | Explores an app in a real browser and reports what is broken         |
 | `packages/diagnosis` | Finds the cause in the source and writes a failing test              |
 | `packages/fixer`     | Lets Claude propose a fix, and proves it on a copy of the app        |
+| `packages/github`    | Turns an approved fix into a pull request                            |
 | `packages/agent`     | The AI loop, budget and tool checks that they all share              |
 | `packages/explorer`  | Lets Claude look for wrong behaviour that raises no error            |
 | `apps/cli`           | The `pnpm crawl` command                                             |
@@ -50,7 +51,7 @@ dashboard --insert--> runs table <--claim-- worker --> sandbox + browser
 - **Workers send a heartbeat.** If a worker crashes, its run is marked failed within about 30 seconds once another worker is running.
 - **Live updates use Server-Sent Events**, because data only flows one way. The server checks the database twice a second and sends a snapshot when something changed.
 
-The dashboard has no login, so it only listens on your own computer. Don't expose it to a network.
+The dashboard has no login, so it only listens on your own computer and only answers to local host names. Don't expose it to a network.
 
 ## Check the benchmark
 
@@ -197,6 +198,31 @@ This needs Docker and takes 10 minutes or more. The budget is per bug, so it can
 
 Each fix that passes is judged again with the answer key, which the model never sees: the bug's own spec has to pass, and so do the control specs. The result counts good fixes, and bad fixes that got through. `--check` follows a script, free of charge and in CI, and isn't a score.
 
+## Approve a fix
+
+A fix in the dashboard has a button that opens a pull request for it. That click is the only way to a pull request: the worker and the AI have no access to GitHub. Sentinel never merges anything and never changes a branch that already exists.
+
+### Connect GitHub once
+
+Open **GitHub** in the dashboard and follow the two steps:
+
+1. **Create GitHub App** takes you to GitHub, where you confirm an app of your own. There are no keys to copy.
+2. **Install it** on the repository that Sentinel runs in. Choose "Only select repositories".
+
+The app can change code and open pull requests, and nothing else. In particular it can't change workflows or settings. Its key is saved in `~/.config/sentinel/github-app.json`, readable only by you and outside of every repository, so it can't be committed or end up in a sandbox. For each pull request, Sentinel uses it to get a token for that one repository, which expires after an hour and is never stored.
+
+To disconnect, delete the app in your GitHub settings under Developer settings, and delete that file.
+
+### What a pull request holds
+
+- **Exactly the tested change.** Git hashes show whether the changed files on the default branch are still the ones that were tested. If not, Sentinel refuses and asks for a new run. Other files may differ, so let your CI run on the pull request too.
+- **The evidence:** the steps, the cause, the results of the checks and the test. The test is in the description and not in the change, because your project may not use Playwright.
+- **You as the author of the commit,** with the name and email from your git settings, because you approved it. The dashboard shows both before you approve. The app opens the pull request, and the description says that AI wrote the change. If you squash when merging, GitHub may credit the app instead.
+
+Text from the AI and from tested pages is made harmless first, so it can't mention people, close issues or add links and images.
+
+Sentinel runs on your computer, where GitHub can't reach it, so it doesn't react to pushes or comments.
+
 ## Planted bugs
 
 | ID       | Bug                                                | Signal             |
@@ -223,6 +249,6 @@ Full details are in [`benchmarks/shop/bugs.json`](benchmarks/shop/bugs.json). Se
 - [x] Week 5: AI explorer
 - [x] Week 6: diagnosis and reproduction tests
 - [x] Week 7: fix and verify loop
-- [ ] Week 8: GitHub App and pull requests
+- [x] Week 8: GitHub App and pull requests
 - [ ] Week 9: 30 bugs and measured results
 - [ ] Week 10: public demo
